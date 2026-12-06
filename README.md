@@ -84,16 +84,20 @@ Run `make help` to see all available commands. Both hyphen (`test-back`) and und
 | `make test-front` / `make test_front` | Frontend `tsc --noEmit` typecheck and Vitest unit tests (against real WASM) |
 | `make test-behavior` / `make test_behavior` | Cucumber / Playwright BDD browser tests (`frontend/features/*.feature`) |
 
-### Cutting SemVer Releases
+### Cutting SemVer Releases & Publishing the iPad `.ipa`
 
-Versions are kept synchronized across `engine/Cargo.toml`, `pipeline/pyproject.toml`, and `frontend/package.json` using Semantic Versioning (`MAJOR.MINOR.PATCH`, tagged `vX.Y.Z`):
+Versions are kept synchronized across `engine/Cargo.toml`, `pipeline/pyproject.toml`, `frontend/package.json`, and `ios-plugin/capacitor-core-midi/package.json` using Semantic Versioning (`MAJOR.MINOR.PATCH`, tagged `vX.Y.Z`), with automatic [CHANGELOG.md](CHANGELOG.md) updates:
 
 | Command | What It Does |
 | :--- | :--- |
-| `make release-dry` | Preview the next patch release without modifying any files or git state |
-| `make release-patch` | Bump patch (`0.1.0` → `0.1.1`), refresh lockfiles, run full test suite, commit & tag `v0.1.1` |
-| `make release-minor` | Bump minor (`0.1.0` → `0.2.0`), refresh lockfiles, run full test suite, commit & tag `v0.2.0` |
-| `make release-major` | Bump major (`0.1.0` → `1.0.0`), refresh lockfiles, run full test suite, commit & tag `v1.0.0` |
+| `make release-dry` | Preview the next patch bump & generated changelog entry without modifying files |
+| `make patch` | Bump patch (`0.1.0` → `0.1.1`), update `CHANGELOG.md` & lockfiles, run full tests, commit & tag `v0.1.1` |
+| `make minor-release` | Bump minor (`0.1.0` → `0.2.0`), update `CHANGELOG.md` & lockfiles, run full tests, commit & tag `v0.2.0` |
+| `make major-release` | Bump major (`0.1.0` → `1.0.0`), update `CHANGELOG.md` & lockfiles, run full tests, commit & tag `v1.0.0` |
 | `make release VERSION=0.2.0` | Cut an explicit SemVer release (`v0.2.0`) |
 
-Releases never auto-push—inspect the release commit/tag locally, then publish with `git push origin main --follow-tags` (which will also trigger tagged iPad `.ipa` builds once Milestone 3 is wired up).
+Releases never auto-push—review the commit & changelog locally, then run:
+```powershell
+git push origin main --follow-tags
+```
+Pushing any `v*` tag automatically compiles the iPad `.ipa` on GitHub Actions and publishes a **GitHub Release** (`Releases` tab on GitHub) with the changelog notes and a 1-tap downloadable **`PianoSightRead-vX.Y.Z.ipa`** asset!

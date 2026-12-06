@@ -1,6 +1,6 @@
 .PHONY: help dev wasm build corpus-dev corpus_dev \
 	test test-back test_back test-pipeline test_pipeline test-front test_front test-behavior test_behavior \
-	release release-patch release_patch release-minor release_minor release-major release_major release-dry
+	patch minor-release major-release release release-patch release_patch release-minor release_minor release-major release_major release-dry
 
 PYTHON ?= python
 
@@ -21,12 +21,12 @@ help:
 	@echo "  make test-behavior        Cucumber / Playwright BDD browser tests"
 	@echo "  (Underscore aliases also work: test_back, test_pipeline, test_front, test_behavior)"
 	@echo ""
-	@echo "SemVer Releases (tags vX.Y.Z across engine, pipeline, and frontend):"
-	@echo "  make release-patch        Cut a patch release (e.g. 0.1.0 -> 0.1.1)"
-	@echo "  make release-minor        Cut a minor release (e.g. 0.1.0 -> 0.2.0)"
-	@echo "  make release-major        Cut a major release (e.g. 0.1.0 -> 1.0.0)"
+	@echo "SemVer Releases (updates versions, CHANGELOG.md, commits & tags vX.Y.Z):"
+	@echo "  make patch                Cut a patch release (e.g. 0.1.0 -> 0.1.1)"
+	@echo "  make minor-release        Cut a minor release (e.g. 0.1.0 -> 0.2.0)"
+	@echo "  make major-release        Cut a major release (e.g. 0.1.0 -> 1.0.0)"
 	@echo "  make release VERSION=x.y.z  Cut an explicit SemVer release"
-	@echo "  make release-dry          Preview next patch release without modifying files"
+	@echo "  make release-dry          Preview next patch release & changelog without modifying files"
 
 # --- Development & Build ---
 
@@ -74,20 +74,23 @@ test: test-back wasm test-pipeline test-front test-behavior
 
 # --- SemVer Releases ---
 
-release-patch:
+patch:
 	$(PYTHON) scripts/release.py patch
 
-release_patch: release-patch
+release-patch: patch
+release_patch: patch
 
-release-minor:
+minor-release:
 	$(PYTHON) scripts/release.py minor
 
-release_minor: release-minor
+release-minor: minor-release
+release_minor: minor-release
 
-release-major:
+major-release:
 	$(PYTHON) scripts/release.py major
 
-release_major: release-major
+release-major: major-release
+release_major: major-release
 
 release:
 	$(PYTHON) scripts/release.py $(VERSION)

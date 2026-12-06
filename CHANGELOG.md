@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to **PianoSightRead** are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-06
+
+### Added
+- **Architecture & Docs:** Complete system architecture, requirements, Rust backend, React frontend, Python music pipeline, development strategy, and iPad sideloading guides.
+- **Rust Core Engine (`engine/`):** Pure WASM engine with `tsify` TypeScript type generation, MIDI 1.0 packet decoder, Tempo-Guided forgiving evaluator (chord roll + gentle rubato tolerance + snappy auto-finish), unrated Wait Mode FSM, Glicko-2 adaptive rating, per-skill EMA tracking, and unseen excerpt selector.
+- **Python Offline Pipeline (`pipeline/`):** Isolated `uv` pipeline using `music21` to normalize solo-piano & 4-part Bach chorale scores onto a grand staff, slice 4–16 bar excerpts, extract calibrated Grade 1–8 difficulty features, export canonical `score_events_json`, and package `corpus_dev.db`.
+- **React + OSMD Frontend (`frontend/`):** Local `sql.js` corpus & persistent `user.db` adapters, OpenSheetMusicDisplay `.mxl` engraving with deterministic green/amber/red notehead coloring, Web Audio 1-bar count-in metronome, Review drawer with background next-excerpt preloading, unrated tempo/Wait Mode retries, Stats & Settings modals, and Windows Dev Mock/QWERTY MIDI simulator with Web Audio piano synth.
+- **Native iPad Shell (`ios-plugin/` & CI):** Capacitor 9 setup, custom Swift `CoreMidiPlugin` (CoreMIDI BLE/USB MIDI + Apple's native Bluetooth MIDI picker + screen keep-awake), iOS `Documents/user.db` persistence, and free GitHub Actions macOS `.ipa` build workflow.

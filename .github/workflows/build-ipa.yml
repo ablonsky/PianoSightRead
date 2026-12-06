@@ -1,4 +1,4 @@
-name: Build iPad IPA (Unsigned for Sideloading)
+name: Build iPad IPA & Publish Release
 
 on:
   workflow_dispatch:
@@ -7,16 +7,24 @@ on:
         description: Optional artifact suffix (defaults to package version)
         required: false
         default: ''
+      publish_release:
+        description: Publish or update a GitHub Release with the .ipa attached
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-ipa:
     name: Build iPadOS .ipa (macOS)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -27,16 +35,18 @@ jobs:
           workspaces: engine -> target
 
       - name: Install wasm-pack
-        uses: jetli/wasm-pack-action@v0.4.0
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
 
       - name: Build Rust WASM core engine
         run: wasm-pack build engine --target web --out-dir ../frontend/src/wasm-pkg
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -97,20 +107,45 @@ jobs:
         run: |
           VERSION=$(node -p "require('../../package.json').version")
           LABEL="${{ github.event.inputs.label }}"
-          SUFFIX="${LABEL:-v${VERSION}}"
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG_NAME="${{ github.ref_name }}"
+          else
+            TAG_NAME="v${VERSION}"
+          fi
+          SUFFIX="${LABEL:-${TAG_NAME}}"
           IPA_NAME="PianoSightRead-${SUFFIX}.ipa"
 
           mkdir -p build/Payload
           cp -R build/DerivedData/Build/Products/Release-iphoneos/App.app build/Payload/
           (cd build && zip -qry "../${IPA_NAME}" Payload)
 
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
           echo "ipa_path=frontend/ios/App/${IPA_NAME}" >> "$GITHUB_OUTPUT"
           ls -lh "${IPA_NAME}"
 
-      - name: Upload sideloadable .ipa artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload workflow .ipa artifact
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.ipa_name }}
           path: ${{ steps.package.outputs.ipa_path }}
           retention-days: 30
+
+      - name: Publish GitHub Release with .ipa asset
+        if: github.ref_type == 'tag' || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.package.outputs.tag_name }}"
+          IPA="${{ steps.package.outputs.ipa_path }}"
+          python3 scripts/release.py --notes-for "${TAG}" > release_notes.md
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${IPA}" --clobber
+            gh release edit "${TAG}" --notes-file release_notes.md
+          else
+            gh release create "${TAG}" "${IPA}" \
+              --title "PianoSightRead ${TAG}" \
+              --notes-file release_notes.md
+          fi

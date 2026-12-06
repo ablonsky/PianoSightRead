@@ -4,12 +4,21 @@ This guide explains how to compile **PianoSightRead** into an iPad `.ipa` from W
 
 ---
 
-## Step 1: Build the `.ipa` on GitHub Actions (Free)
+## Step 1: Cut a Release & Download the `.ipa` from GitHub Releases (Free)
 
-1. Open your GitHub repository → **Actions** tab → **Build iPad IPA (Unsigned for Sideloading)**.
-2. Click **Run workflow** (or push a SemVer tag via `make release-patch` + `git push origin main --follow-tags`).
-3. Wait ~4–6 minutes for the `macos-latest` runner to compile Rust WASM, build the React frontend, sync Capacitor iOS with our Swift `CoreMidi` plugin, and zip `PianoSightRead-vX.Y.Z.ipa`.
-4. Download the `.ipa` artifact from the completed workflow run.
+### Option A: Tagged SemVer Release (Recommended — 1-Tap Download on iPad!)
+1. From Windows PowerShell, cut a SemVer release (runs all tests, updates `CHANGELOG.md`, bumps versions, and tags `vX.Y.Z`):
+   ```powershell
+   make patch          # or: make minor-release / make major-release
+   git push origin main --follow-tags
+   ```
+2. Wait ~4–6 minutes for the `Build iPad IPA & Publish Release` workflow to finish.
+3. Open **https://github.com/ablonsky/PianoSightRead/releases** right in Safari on your iPad and tap **`PianoSightRead-vX.Y.Z.ipa`** to download!
+
+### Option B: Ad-Hoc Manual Build
+1. Open your GitHub repository → **Actions** tab → **Build iPad IPA & Publish Release**.
+2. Click **Run workflow** (check **Publish or update a GitHub Release** if you want it posted to the Releases tab too).
+3. Download the `.ipa` from the Releases page or the workflow's Artifacts section.
 
 ---
 
