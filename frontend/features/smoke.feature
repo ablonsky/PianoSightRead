@@ -23,3 +23,17 @@ Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
     And I play the next Wait Mode chord via the simulator
     Then Wait Mode advances to step 1 and colors the played notes green
     And my sight-reading rating remains unchanged
+
+  Scenario: QWERTY simulated piano keys S and G register reliably
+    Given I open the PianoSightRead app
+    When I enable the QWERTY piano simulator
+    And I press keyboard key "KeyS"
+    Then the simulated last played note shows "D4"
+    When I press keyboard key "KeyG"
+    Then the simulated last played note shows "G4"
+
+  Scenario: Retrying an excerpt in regular tempo from Review starts an unrated count-in
+    Given I open the PianoSightRead app
+    When I simulate a "good" rated sight-reading performance
+    And I click Try Again in Tempo from the review drawer
+    Then the count-in banner appears on the same excerpt

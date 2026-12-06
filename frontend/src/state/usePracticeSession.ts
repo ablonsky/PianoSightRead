@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WebAudioMetronome } from '../adapters/audio/metronome';
+import { WebAudioPianoSynth } from '../adapters/audio/synth';
 import type { CorpusRepo, ExcerptDetail, ExcerptSummary } from '../adapters/db/types';
 import {
   DEFAULT_SETTINGS,
@@ -29,8 +30,8 @@ import {
 } from '../adapters/engine';
 import {
   MockMidiTransport,
-  QWERTY_TO_MIDI,
   buildSimulatedPerformance,
+  qwertyCodeToMidi,
   type SimulationProfile,
 } from '../adapters/midi/mockMidi';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
@@ -73,6 +74,7 @@ export function usePracticeSession() {
   const userRepoRef = useRef<UserRepo | null>(null);
   const sessionRef = useRef<PracticeSessionHandle | null>(null);
   const metronomeRef = useRef<WebAudioMetronome | null>(null);
+  const synthRef = useRef<WebAudioPianoSynth | null>(null);
   const webMidiRef = useRef<WebMidiTransport | null>(null);
   const mockMidiRef = useRef<MockMidiTransport | null>(null);
   const tickIntervalRef = useRef<number | null>(null);
@@ -108,7 +110,9 @@ export function usePracticeSession() {
 
   const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>([]);
   const [lastPlayedNote, setLastPlayedNote] = useState<string | null>(null);
+  const [activeMockPitch, setActiveMockPitch] = useState<number | null>(null);
   const [qwertyEnabled, setQwertyEnabled] = useState<boolean>(false);
+  const [qwertyOctave, setQwertyOctave] = useState<number>(4);
 
   // Refs mirroring latest values for MIDI/timer callbacks
   const phaseRef = useRef(phase);
@@ -280,18 +284,34 @@ export function usePracticeSession() {
     [finalizeCurrentSession],
   );
 
+  const handleIncomingMockMidi = useCallback(
+    (event: MidiInputEvent) => {
+      if (event.kind === 'note_on' && event.velocity > 0) {
+        synthRef.current?.playNote(event.midi_pitch, event.velocity);
+        setActiveMockPitch(event.midi_pitch);
+        window.setTimeout(() => {
+          setActiveMockPitch((cur) => (cur === event.midi_pitch ? null : cur));
+        }, 220);
+      }
+      handleIncomingMidi(event);
+    },
+    [handleIncomingMidi],
+  );
+
   // Initial bootstrap: Rust WASM + corpus_dev.db + user.db + MIDI transports
   useEffect(() => {
     let active = true;
     const metronome = new WebAudioMetronome();
+    const synth = new WebAudioPianoSynth();
     const webMidi = new WebMidiTransport();
     const mockMidi = new MockMidiTransport();
     metronomeRef.current = metronome;
+    synthRef.current = synth;
     webMidiRef.current = webMidi;
     mockMidiRef.current = mockMidi;
 
     const unsubWeb = webMidi.onMidi(handleIncomingMidi);
-    const unsubMock = mockMidi.onMidi(handleIncomingMidi);
+    const unsubMock = mockMidi.onMidi(handleIncomingMockMidi);
 
     Promise.all([initEngine(), openWebCorpus('/corpus_dev.db'), openWebUserRepo()])
       .then(async ([, corpus, userRepo]) => {
@@ -346,27 +366,48 @@ export function usePracticeSession() {
       unsubMock();
       stopTimersAndSession();
       metronome.dispose();
+      synth.dispose();
       webMidi.disconnect();
       corpusRef.current?.close();
       userRepoRef.current?.close();
     };
-  }, [handleIncomingMidi, pickNextExcerpt, stopTimersAndSession]);
+  }, [handleIncomingMidi, handleIncomingMockMidi, pickNextExcerpt, stopTimersAndSession]);
 
-  // Optional QWERTY keyboard piano listener for Windows desk testing
+  // Optional QWERTY keyboard piano listener (uses physical e.code + Z/X octave shift)
   useEffect(() => {
     if (!qwertyEnabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      const isTextField =
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLInputElement &&
+          target.type !== 'checkbox' &&
+          target.type !== 'button' &&
+          target.type !== 'range');
+      if (isTextField) return;
+
+      if (e.code === 'KeyZ') {
+        e.preventDefault();
+        setQwertyOctave((o) => Math.max(2, o - 1));
         return;
       }
-      const pitch = QWERTY_TO_MIDI[e.key.toLowerCase()];
+      if (e.code === 'KeyX') {
+        e.preventDefault();
+        setQwertyOctave((o) => Math.min(6, o + 1));
+        return;
+      }
+
+      const pitch = qwertyCodeToMidi(e.code, qwertyOctave);
       if (pitch !== undefined) {
+        e.preventDefault();
         mockMidiRef.current?.emitNoteOn(pitch, 82, performance.now());
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [qwertyEnabled]);
+  }, [qwertyEnabled, qwertyOctave]);
 
   const startTempoSession = useCallback(
     (mode: SessionMode = 'rated_tempo') => {
@@ -632,6 +673,10 @@ export function usePracticeSession() {
     }
   }, []);
 
+  const triggerMockPitch = useCallback((midiPitch: number) => {
+    mockMidiRef.current?.emitNoteOn(midiPitch, 84, performance.now());
+  }, []);
+
   const userGrade: GradeDisplay | null = engineInfo ? getGradeBand(profile.rating) : null;
 
   return {
@@ -654,8 +699,12 @@ export function usePracticeSession() {
     wrongPitchFlash,
     midiDevices,
     lastPlayedNote,
+    activeMockPitch,
     qwertyEnabled,
     setQwertyEnabled,
+    qwertyOctave,
+    setQwertyOctave,
+    triggerMockPitch,
     startTempoSession,
     startWaitMode,
     finishEarly: finalizeCurrentSession,

@@ -333,15 +333,93 @@ body {
 
 .dev-sim-bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 0.5rem;
-  padding: 0.45rem 0.85rem;
+  padding: 0.5rem 0.85rem;
   border-radius: 8px;
   background: #1e293b;
   color: #e2e8f0;
   font-size: 0.82rem;
+}
+
+.dev-sim-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sim-last-note {
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #86efac;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+}
+
+.qwerty-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid #334155;
+}
+
+.octave-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  min-width: 48px;
+  text-align: center;
+}
+
+.mini-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  flex: 1;
+}
+
+.mini-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  padding: 0.28rem 0.3rem;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  cursor: pointer;
+  line-height: 1.15;
+}
+
+.mini-key-white {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.mini-key-black {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.mini-key-active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #93c5fd;
+}
+
+.mini-key-char {
+  font-weight: 800;
+  font-size: 0.78rem;
+}
+
+.mini-key-note {
+  font-size: 0.68rem;
+  opacity: 0.8;
 }
 
 .dev-sim-label {

@@ -121,20 +121,38 @@ export function buildSimulatedPerformance(
 }
 
 /**
- * Simple 1-octave QWERTY keyboard mapping (C4..C5) for quick desk Wait Mode testing.
+ * Physical key-code mapping (C..C across 1 octave, shifted by baseOctave)
+ * so every key (including S and G) registers reliably regardless of CapsLock or layout.
  */
-export const QWERTY_TO_MIDI: Record<string, number> = {
-  a: 60, // C4
-  w: 61,
-  s: 62, // D4
-  e: 63,
-  d: 64, // E4
-  f: 65, // F4
-  t: 66,
-  g: 67, // G4
-  y: 68,
-  h: 69, // A4
-  u: 70,
-  j: 71, // B4
-  k: 72, // C5
-};
+export interface QwertyKeySpec {
+  code: string;
+  keyLabel: string;
+  semitoneOffset: number; // 0 = C, 1 = C#, ..., 12 = next C
+  isBlack: boolean;
+}
+
+export const QWERTY_KEY_SPECS: QwertyKeySpec[] = [
+  { code: 'KeyA', keyLabel: 'A', semitoneOffset: 0, isBlack: false },
+  { code: 'KeyW', keyLabel: 'W', semitoneOffset: 1, isBlack: true },
+  { code: 'KeyS', keyLabel: 'S', semitoneOffset: 2, isBlack: false },
+  { code: 'KeyE', keyLabel: 'E', semitoneOffset: 3, isBlack: true },
+  { code: 'KeyD', keyLabel: 'D', semitoneOffset: 4, isBlack: false },
+  { code: 'KeyF', keyLabel: 'F', semitoneOffset: 5, isBlack: false },
+  { code: 'KeyT', keyLabel: 'T', semitoneOffset: 6, isBlack: true },
+  { code: 'KeyG', keyLabel: 'G', semitoneOffset: 7, isBlack: false },
+  { code: 'KeyY', keyLabel: 'Y', semitoneOffset: 8, isBlack: true },
+  { code: 'KeyH', keyLabel: 'H', semitoneOffset: 9, isBlack: false },
+  { code: 'KeyU', keyLabel: 'U', semitoneOffset: 10, isBlack: true },
+  { code: 'KeyJ', keyLabel: 'J', semitoneOffset: 11, isBlack: false },
+  { code: 'KeyK', keyLabel: 'K', semitoneOffset: 12, isBlack: false },
+];
+
+export const QWERTY_CODE_TO_SEMITONE: Record<string, number> = Object.fromEntries(
+  QWERTY_KEY_SPECS.map((k) => [k.code, k.semitoneOffset]),
+);
+
+export function qwertyCodeToMidi(code: string, baseOctave = 4): number | undefined {
+  const offset = QWERTY_CODE_TO_SEMITONE[code];
+  if (offset === undefined) return undefined;
+  return (baseOctave + 1) * 12 + offset;
+}

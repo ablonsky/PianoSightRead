@@ -169,6 +169,7 @@ export function App() {
           result={ps.lastResult}
           preloadedNext={ps.preloadedNext}
           onNextExcerpt={() => void ps.loadNextExcerpt()}
+          onRetryTempoMode={() => ps.startTempoSession('unrated_tempo')}
           onRetryWaitMode={ps.startWaitMode}
         />
       ) : (
@@ -266,7 +267,12 @@ export function App() {
         <DevMidiSimulator
           phase={ps.phase}
           qwertyEnabled={ps.qwertyEnabled}
+          qwertyOctave={ps.qwertyOctave}
+          activeMockPitch={ps.activeMockPitch}
+          lastPlayedNote={ps.lastPlayedNote}
           onToggleQwerty={ps.setQwertyEnabled}
+          onChangeOctave={ps.setQwertyOctave}
+          onPlayPitch={ps.triggerMockPitch}
           onSimulateRated={(simProfile) => void ps.runSimulatedRatedAttempt(simProfile)}
           onPlayNextWaitChord={ps.playNextWaitChord}
         />

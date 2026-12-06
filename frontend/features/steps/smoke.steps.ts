@@ -3,6 +3,7 @@ import { createBdd } from 'playwright-bdd';
 
 const { Given, When, Then } = createBdd();
 
+let initialExcerptId = '';
 let initialExcerptTitle = '';
 let initialRatingText = '';
 
@@ -17,6 +18,7 @@ Given('I open the PianoSightRead app', async ({ page }) => {
   });
   await expect(page.getByTestId('start-count-in-btn')).toBeEnabled();
 
+  initialExcerptId = await page.getByTestId('excerpt-select').inputValue();
   initialExcerptTitle = (await page.getByTestId('excerpt-title').textContent()) ?? '';
   initialRatingText = (await page.getByTestId('user-rating-pill').textContent()) ?? '';
 });
@@ -79,7 +81,7 @@ When('I click Next Sight-Reading Excerpt from the review drawer', async ({ page 
 
 Then('a different unseen excerpt is displayed cleanly', async ({ page }) => {
   await expect(page.getByTestId('review-drawer')).toBeHidden();
-  await expect(page.getByTestId('excerpt-title')).not.toHaveText(initialExcerptTitle, {
+  await expect(page.getByTestId('excerpt-select')).not.toHaveValue(initialExcerptId, {
     timeout: 10_000,
   });
   await expect(page.locator('[data-testid="osmd-container"] svg').first()).toBeVisible({
@@ -106,4 +108,26 @@ Then('Wait Mode advances to step 1 and colors the played notes green', async ({ 
 
 Then('my sight-reading rating remains unchanged', async ({ page }) => {
   await expect(page.getByTestId('user-rating-pill')).toHaveText(initialRatingText);
+});
+
+When('I enable the QWERTY piano simulator', async ({ page }) => {
+  await page.getByTestId('qwerty-toggle').check();
+  await expect(page.getByTestId('qwerty-strip')).toBeVisible();
+});
+
+When('I press keyboard key {string}', async ({ page }, code: string) => {
+  await page.keyboard.press(code);
+});
+
+Then('the simulated last played note shows {string}', async ({ page }, noteName: string) => {
+  await expect(page.getByTestId('sim-last-note')).toContainText(noteName);
+});
+
+When('I click Try Again in Tempo from the review drawer', async ({ page }) => {
+  await page.getByTestId('review-retry-tempo-btn').click();
+});
+
+Then('the count-in banner appears on the same excerpt', async ({ page }) => {
+  await expect(page.getByTestId('count-in-banner')).toBeVisible();
+  await expect(page.getByTestId('excerpt-title')).toHaveText(initialExcerptTitle);
 });

@@ -5,6 +5,7 @@ export interface ReviewDrawerProps {
   result: SessionResult;
   preloadedNext: PreloadedExcerpt | null;
   onNextExcerpt: () => void;
+  onRetryTempoMode: () => void;
   onRetryWaitMode: () => void;
 }
 
@@ -16,6 +17,7 @@ export function ReviewDrawer({
   result,
   preloadedNext,
   onNextExcerpt,
+  onRetryTempoMode,
   onRetryWaitMode,
 }: ReviewDrawerProps) {
   const delta = Math.round((result.rating_after - result.rating_before) * 10) / 10;
@@ -70,6 +72,14 @@ export function ReviewDrawer({
             Next ready: Grade {preloadedNext.detail.gradeBand}
           </span>
         )}
+        <button
+          type="button"
+          className="btn btn-secondary"
+          data-testid="review-retry-tempo-btn"
+          onClick={onRetryTempoMode}
+        >
+          Try Again in Tempo (Unrated)
+        </button>
         <button
           type="button"
           className="btn btn-secondary"
