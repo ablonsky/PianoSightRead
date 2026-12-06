@@ -22,18 +22,33 @@ This guide explains how to compile **PianoSightRead** into an iPad `.ipa` from W
 
 ---
 
-## Step 2: Sideload onto Your iPad ($0 with a Free Apple ID)
+## Step 2: Deploy to Your iPad Over USB (`make deploy` — Zero Background Software!)
 
-### Recommended: SideStore (Wi-Fi Auto-Refresh Directly on iPad)
-Free Apple ID sideloaded apps expire after 7 days unless refreshed. **SideStore** lets your iPad refresh the signature over Wi-Fi without needing to plug into Windows every week:
-1. Perform the one-time SideStore installation onto your iPad from Windows using AltServer + your free Apple ID (follow [sidestore.io](https://sidestore.io) setup).
-2. Download `PianoSightRead-vX.Y.Z.ipa` directly on your iPad (Safari → Files app) or transfer it via iCloud/USB.
-3. Open **SideStore** → tap **`+`** → select `PianoSightRead-vX.Y.Z.ipa`.
-4. On iPadOS, go to **Settings → General → VPN & Device Management** and trust your Apple ID developer profile (and enable **Developer Mode** under Privacy & Security if prompted on iPadOS 16+).
-5. SideStore will keep PianoSightRead refreshed automatically over Wi-Fi!
+PianoSightRead includes a single-command deployer (`scripts/deploy_ipad.py`) powered by the open-source portable Rust CLI **`plumesign`** (from `claration/impactor`), stored strictly inside `.tools/` (gitignored) with **zero Windows installers or background services**.
 
-### Alternative: Sideloadly / AltStore (from Windows)
-- **Sideloadly (Windows):** Plug your iPad into Windows via USB, drag `PianoSightRead-vX.Y.Z.ipa` into Sideloadly, enter your free Apple ID, and click **Start**.
+### One-Time Prerequisite (Official Apple USB Driver)
+Install Apple's official **Apple Devices** app from the Microsoft Store so Windows runs Apple's `usbmuxd` USB service:
+```powershell
+winget install --id 9NP83LWLPZ9K --source msstore
+```
+*(Open **Apple Devices** once after plugging in your iPad and tap **Trust** on the iPad screen.)*
+
+### Deploy in One Command
+Plug your iPad into Windows via USB, unlock it, and run:
+```powershell
+make deploy
+```
+What `make deploy` does automatically:
+1. Downloads portable `.tools/plumesign.exe` if not already present.
+2. Downloads the latest `PianoSightRead-vX.Y.Z.ipa` from GitHub Releases (or use `make deploy TAG=v0.1.0` / `make deploy IPA=path/to/app.ipa`).
+3. Checks that your iPad is detected via USB and Apple `usbmuxd` is running—if not, prompts interactively to plug in / unlock / retry!
+4. Logs in with your free Apple ID on first run, signs the `.ipa`, and installs **PianoSightRead** directly onto your iPad.
+5. On first install, open iPad **Settings → General → VPN & Device Management** to trust your Apple ID (and enable **Privacy & Security → Developer Mode** if prompted).
+
+*(Run `make deploy-check` anytime to check USB/driver/release status without installing. With a free Apple ID, simply plug in and run `make deploy` again every 7 days to refresh the signature.)*
+
+### Alternative: SideStore (Optional Wi-Fi Auto-Refresh on iPad)
+If you ever prefer Wi-Fi auto-refresh directly on the iPad without plugging in every 7 days, you can install **SideStore** ([sidestore.io](https://sidestore.io)) and import `PianoSightRead-vX.Y.Z.ipa` directly from GitHub Releases in iPad Safari.
 
 ---
 

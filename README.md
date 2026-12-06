@@ -83,6 +83,8 @@ Run `make help` to see all available commands. Both hyphen (`test-back`) and und
 | `make test-pipeline` / `make test_pipeline` | Python `uv` `ruff check` and `pytest` |
 | `make test-front` / `make test_front` | Frontend `tsc --noEmit` typecheck and Vitest unit tests (against real WASM) |
 | `make test-behavior` / `make test_behavior` | Cucumber / Playwright BDD browser tests (`frontend/features/*.feature`) |
+| `make deploy` | Downloads the latest GitHub Release `.ipa`, checks USB iPad connection interactively, signs & installs via portable `.tools/plumesign.exe` |
+| `make deploy-check` | Runs USB iPad, Apple driver (`usbmuxd`), Apple ID, and latest Release preflight checks without installing |
 
 ### Cutting SemVer Releases & Publishing the iPad `.ipa`
 

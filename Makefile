@@ -1,4 +1,4 @@
-.PHONY: help dev wasm build corpus-dev corpus_dev \
+.PHONY: help dev wasm build corpus-dev corpus_dev deploy deploy-check \
 	test test-back test_back test-pipeline test_pipeline test-front test_front test-behavior test_behavior \
 	patch minor-release major-release release release-patch release_patch release-minor release_minor release-major release_major release-dry
 
@@ -20,6 +20,12 @@ help:
 	@echo "  make test-front           Frontend TypeScript typecheck and Vitest unit tests"
 	@echo "  make test-behavior        Cucumber / Playwright BDD browser tests"
 	@echo "  (Underscore aliases also work: test_back, test_pipeline, test_front, test_behavior)"
+	@echo ""
+	@echo "iPad Deployment (portable CLI in .tools/, zero Windows daemons):"
+	@echo "  make deploy               Download latest GitHub Release .ipa, sign & install over USB"
+	@echo "  make deploy TAG=v0.1.0    Deploy a specific release tag to your USB-connected iPad"
+	@echo "  make deploy IPA=file.ipa  Deploy a local .ipa file to your USB-connected iPad"
+	@echo "  make deploy-check         Check iPad USB connection, Apple driver, and release status"
 	@echo ""
 	@echo "SemVer Releases (updates versions, CHANGELOG.md, commits & tags vX.Y.Z):"
 	@echo "  make patch                Cut a patch release (e.g. 0.1.0 -> 0.1.1)"
@@ -71,6 +77,14 @@ test-behavior:
 test_behavior: test-behavior
 
 test: test-back wasm test-pipeline test-front test-behavior
+
+# --- iPad USB Deployment ---
+
+deploy:
+	$(PYTHON) scripts/deploy_ipad.py $(if $(IPA),--ipa "$(IPA)") $(if $(TAG),--tag "$(TAG)") $(if $(UDID),--udid "$(UDID)")
+
+deploy-check:
+	$(PYTHON) scripts/deploy_ipad.py --check
 
 # --- SemVer Releases ---
 
