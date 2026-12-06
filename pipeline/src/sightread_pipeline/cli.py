@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 import music21
 
 from sightread_pipeline import CORPUS_SCHEMA_VERSION, __version__
+from sightread_pipeline.ingest.dev_corpus import build_dev_corpus
 
 
 def pipeline_info() -> dict[str, object]:
@@ -25,17 +27,31 @@ def main(argv: list[str] | None = None) -> int:
         prog="sightread-pipeline",
         description="Offline music ingestion and corpus.db builder for PianoSightRead",
     )
-    parser.add_argument(
-        "command",
-        choices=["info"],
-        nargs="?",
-        default="info",
-        help="Subcommand to run",
-    )
-    args = parser.parse_args(argv)
+    subparsers = parser.add_subparsers(dest="command")
 
-    if args.command == "info":
+    subparsers.add_parser("info", help="Print pipeline version and schema info")
+
+    dev_parser = subparsers.add_parser(
+        "build-dev",
+        help="Build compact offline corpus_dev.db for local Windows development and CI",
+    )
+    dev_parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("../frontend/public/corpus_dev.db"),
+        help="Destination path for corpus_dev.db",
+    )
+
+    args = parser.parse_args(argv)
+    cmd = args.command or "info"
+
+    if cmd == "info":
         print(json.dumps(pipeline_info(), indent=2))
+        return 0
+
+    if cmd == "build-dev":
+        summary = build_dev_corpus(args.output)
+        print(json.dumps(summary, indent=2))
         return 0
 
     return 1

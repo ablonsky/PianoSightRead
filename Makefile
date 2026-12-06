@@ -1,4 +1,4 @@
-.PHONY: help dev wasm build \
+.PHONY: help dev wasm build corpus-dev corpus_dev \
 	test test-back test_back test-pipeline test_pipeline test-front test_front test-behavior test_behavior \
 	release release-patch release_patch release-minor release_minor release-major release_major release-dry
 
@@ -10,6 +10,7 @@ help:
 	@echo "Development:"
 	@echo "  make dev                  Build WASM and start frontend Vite dev server"
 	@echo "  make wasm                 Compile Rust core engine to frontend/src/wasm-pkg"
+	@echo "  make corpus-dev           Build starter offline frontend/public/corpus_dev.db"
 	@echo "  make build                Build Rust WASM + production frontend bundle"
 	@echo ""
 	@echo "Testing:"
@@ -31,6 +32,11 @@ help:
 
 wasm:
 	wasm-pack build engine --target web --out-dir ../frontend/src/wasm-pkg --no-opt
+
+corpus-dev:
+	uv run --directory pipeline sightread-pipeline build-dev --output ../frontend/public/corpus_dev.db
+
+corpus_dev: corpus-dev
 
 dev: wasm
 	pnpm --dir frontend dev
