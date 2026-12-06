@@ -1,0 +1,671 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { WebAudioMetronome } from '../adapters/audio/metronome';
+import type { CorpusRepo, ExcerptDetail, ExcerptSummary } from '../adapters/db/types';
+import {
+  DEFAULT_SETTINGS,
+  openWebUserRepo,
+  type AttemptRecord,
+  type UserRepo,
+  type UserSettings,
+} from '../adapters/db/userDb';
+import { openWebCorpus } from '../adapters/db/webSqlite';
+import {
+  createPracticeSession,
+  getEngineInfo,
+  getGradeBand,
+  initEngine,
+  selectNextExcerpt,
+  type EngineInfo,
+  type ExcerptCandidate,
+  type GradeDisplay,
+  type MidiInputEvent,
+  type NoteGrade,
+  type PracticeSessionHandle,
+  type SelectionDecision,
+  type SessionMode,
+  type SessionResult,
+  type SkillStat,
+  type UserProfile,
+} from '../adapters/engine';
+import {
+  MockMidiTransport,
+  QWERTY_TO_MIDI,
+  buildSimulatedPerformance,
+  type SimulationProfile,
+} from '../adapters/midi/mockMidi';
+import type { MidiDeviceInfo } from '../adapters/midi/types';
+import { WebMidiTransport } from '../adapters/midi/webMidi';
+import type { NoteGradeColor } from '../renderer/types';
+
+export type SessionPhase =
+  | 'LOADING'
+  | 'PREVIEW'
+  | 'COUNT_IN'
+  | 'PLAYING'
+  | 'REVIEW'
+  | 'WAIT_MODE';
+
+export interface PreloadedExcerpt {
+  detail: ExcerptDetail;
+  decision: SelectionDecision;
+}
+
+function noteGradeToColor(grade: NoteGrade): NoteGradeColor {
+  switch (grade) {
+    case 'correct':
+      return 'correct';
+    case 'timing_off':
+      return 'timing_off';
+    case 'missed':
+    case 'wrong_pitch':
+      return 'missed';
+  }
+}
+
+export function midiPitchToName(pitch: number): string {
+  const names = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const octave = Math.floor(pitch / 12) - 1;
+  return `${names[pitch % 12]}${octave}`;
+}
+
+export function usePracticeSession() {
+  const corpusRef = useRef<CorpusRepo | null>(null);
+  const userRepoRef = useRef<UserRepo | null>(null);
+  const sessionRef = useRef<PracticeSessionHandle | null>(null);
+  const metronomeRef = useRef<WebAudioMetronome | null>(null);
+  const webMidiRef = useRef<WebMidiTransport | null>(null);
+  const mockMidiRef = useRef<MockMidiTransport | null>(null);
+  const tickIntervalRef = useRef<number | null>(null);
+  const playStartPerfMsRef = useRef<number>(0);
+
+  const [phase, setPhase] = useState<SessionPhase>('LOADING');
+  const [error, setError] = useState<string | null>(null);
+  const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
+
+  const [profile, setProfile] = useState<UserProfile>({
+    rating: 1000,
+    rating_rd: 350,
+    rating_vol: 0.06,
+    attempts_count: 0,
+  });
+  const [skills, setSkills] = useState<SkillStat[]>([]);
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [recentAttempts, setRecentAttempts] = useState<AttemptRecord[]>([]);
+
+  const [allExcerpts, setAllExcerpts] = useState<ExcerptSummary[]>([]);
+  const [activeExcerpt, setActiveExcerpt] = useState<ExcerptDetail | null>(null);
+  const [selectionDecision, setSelectionDecision] = useState<SelectionDecision | null>(null);
+  const [preloadedNext, setPreloadedNext] = useState<PreloadedExcerpt | null>(null);
+
+  const [countInBeat, setCountInBeat] = useState<number>(0);
+  const [noteGrades, setNoteGrades] = useState<Record<string, NoteGradeColor>>({});
+  const [lastResult, setLastResult] = useState<SessionResult | null>(null);
+  const [waitProgress, setWaitProgress] = useState<{ step: number; total: number }>({
+    step: 0,
+    total: 0,
+  });
+  const [wrongPitchFlash, setWrongPitchFlash] = useState<number | null>(null);
+
+  const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>([]);
+  const [lastPlayedNote, setLastPlayedNote] = useState<string | null>(null);
+  const [qwertyEnabled, setQwertyEnabled] = useState<boolean>(false);
+
+  // Refs mirroring latest values for MIDI/timer callbacks
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const skillsRef = useRef(skills);
+  skillsRef.current = skills;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const activeExcerptRef = useRef(activeExcerpt);
+  activeExcerptRef.current = activeExcerpt;
+  const allExcerptsRef = useRef(allExcerpts);
+  allExcerptsRef.current = allExcerpts;
+
+  const stopTimersAndSession = useCallback(() => {
+    metronomeRef.current?.stop();
+    if (tickIntervalRef.current !== null) {
+      window.clearInterval(tickIntervalRef.current);
+      tickIntervalRef.current = null;
+    }
+    sessionRef.current?.free();
+    sessionRef.current = null;
+  }, []);
+
+  const pickNextExcerpt = useCallback(
+    async (
+      currentProfile: UserProfile,
+      currentSkills: SkillStat[],
+      currentSettings: UserSettings,
+      excludeExcerptId?: string,
+    ): Promise<PreloadedExcerpt | null> => {
+      const corpus = corpusRef.current;
+      const userRepo = userRepoRef.current;
+      const summaries = allExcerptsRef.current;
+      if (!corpus || !userRepo || summaries.length === 0) return null;
+
+      const [seenMap, recents] = await Promise.all([
+        userRepo.getSeenExcerptTimestamps(),
+        userRepo.getRecentAttempts(4),
+      ]);
+
+      const filtered =
+        excludeExcerptId && summaries.length > 1
+          ? summaries.filter((s) => s.excerptId !== excludeExcerptId)
+          : summaries;
+
+      const candidates: ExcerptCandidate[] = filtered.map((s) => ({
+        excerpt_id: s.excerptId,
+        work_id: s.workId,
+        composer: s.composer,
+        key_fifths: s.keyFifths,
+        difficulty_rating: s.difficultyRating,
+        skill_tags: s.skillTags,
+        last_played_ms: seenMap[s.excerptId] ?? null,
+      }));
+
+      const decision = selectNextExcerpt({
+        profile: currentProfile,
+        skills: currentSkills,
+        candidates,
+        config: {
+          target_weaknesses: currentSettings.targetWeaknesses,
+          recent_work_ids: recents.slice(0, 3).map((r) => r.workId),
+          recent_composers: recents.slice(0, 3).map((r) => r.composer),
+          recent_key_fifths: recents.slice(0, 3).map((r) => r.keyFifths),
+          random_seed: Date.now() + currentProfile.attempts_count * 997,
+        },
+      });
+
+      const detail = await corpus.getExcerpt(decision.selected_excerpt_id);
+      if (!detail) return null;
+      return { detail, decision };
+    },
+    [],
+  );
+
+  const finalizeCurrentSession = useCallback(async () => {
+    const session = sessionRef.current;
+    const excerpt = activeExcerptRef.current;
+    const userRepo = userRepoRef.current;
+    if (!session || !excerpt || !userRepo) return;
+
+    const result = session.finish(profileRef.current, skillsRef.current);
+    stopTimersAndSession();
+
+    const finalGrades: Record<string, NoteGradeColor> = {};
+    for (const outcome of result.note_outcomes) {
+      finalGrades[outcome.note_id] = noteGradeToColor(outcome.grade);
+    }
+
+    setNoteGrades(finalGrades);
+    setLastResult(result);
+    setPhase('REVIEW');
+
+    await userRepo.saveAttempt({
+      result,
+      workId: excerpt.workId,
+      title: excerpt.title,
+      composer: excerpt.composer,
+      keyFifths: excerpt.keyFifths,
+      bpmUsed: excerpt.suggestedBpm,
+    });
+
+    const [nextProfile, nextSkills, nextRecents] = await Promise.all([
+      userRepo.getProfile(),
+      userRepo.getSkillStats(),
+      userRepo.getRecentAttempts(20),
+    ]);
+
+    setProfile(nextProfile);
+    setSkills(nextSkills);
+    setRecentAttempts(nextRecents);
+
+    // Silently preload the next sight-reading excerpt in memory WITHOUT changing the Review screen!
+    setPreloadedNext(null);
+    const nextItem = await pickNextExcerpt(
+      nextProfile,
+      nextSkills,
+      settingsRef.current,
+      excerpt.excerptId,
+    );
+    setPreloadedNext(nextItem);
+  }, [pickNextExcerpt, stopTimersAndSession]);
+
+  const handleIncomingMidi = useCallback(
+    (event: MidiInputEvent) => {
+      if (event.kind === 'note_on' && event.velocity > 0) {
+        setLastPlayedNote(`${midiPitchToName(event.midi_pitch)} (vel ${event.velocity})`);
+      }
+
+      const currentPhase = phaseRef.current;
+      const session = sessionRef.current;
+      if (!session || (currentPhase !== 'PLAYING' && currentPhase !== 'WAIT_MODE')) {
+        return;
+      }
+
+      const relativeEvent: MidiInputEvent = {
+        ...event,
+        timestamp_ms:
+          currentPhase === 'PLAYING'
+            ? Math.max(0, event.timestamp_ms - playStartPerfMsRef.current)
+            : event.timestamp_ms,
+      };
+
+      const delta = session.pushMidi(relativeEvent);
+
+      if (delta.newly_graded.length > 0) {
+        setNoteGrades((prev) => {
+          const next = { ...prev };
+          for (const outcome of delta.newly_graded) {
+            next[outcome.note_id] = noteGradeToColor(outcome.grade);
+          }
+          return next;
+        });
+      }
+
+      if (currentPhase === 'WAIT_MODE') {
+        setWaitProgress({ step: delta.cursor_step_index, total: delta.total_steps });
+        if (delta.wrong_pitch_flash !== null && delta.wrong_pitch_flash !== undefined) {
+          setWrongPitchFlash(delta.wrong_pitch_flash);
+          window.setTimeout(() => setWrongPitchFlash(null), 350);
+        }
+        if (delta.completed) {
+          void finalizeCurrentSession();
+        }
+      }
+    },
+    [finalizeCurrentSession],
+  );
+
+  // Initial bootstrap: Rust WASM + corpus_dev.db + user.db + MIDI transports
+  useEffect(() => {
+    let active = true;
+    const metronome = new WebAudioMetronome();
+    const webMidi = new WebMidiTransport();
+    const mockMidi = new MockMidiTransport();
+    metronomeRef.current = metronome;
+    webMidiRef.current = webMidi;
+    mockMidiRef.current = mockMidi;
+
+    const unsubWeb = webMidi.onMidi(handleIncomingMidi);
+    const unsubMock = mockMidi.onMidi(handleIncomingMidi);
+
+    Promise.all([initEngine(), openWebCorpus('/corpus_dev.db'), openWebUserRepo()])
+      .then(async ([, corpus, userRepo]) => {
+        if (!active) {
+          corpus.close();
+          userRepo.close();
+          return;
+        }
+        corpusRef.current = corpus;
+        userRepoRef.current = userRepo;
+
+        const info = getEngineInfo();
+        const dbSchema = await corpus.getSchemaVersion();
+        if (dbSchema !== info.corpus_schema_version) {
+          throw new Error(`Schema mismatch: DB v${dbSchema} != Engine v${info.corpus_schema_version}`);
+        }
+
+        const [summaries, userProfile, userSkills, userSettings, recents] = await Promise.all([
+          corpus.listExcerpts(),
+          userRepo.getProfile(),
+          userRepo.getSkillStats(),
+          userRepo.getSettings(),
+          userRepo.getRecentAttempts(20),
+        ]);
+
+        if (!active) return;
+        allExcerptsRef.current = summaries;
+        setEngineInfo(info);
+        setAllExcerpts(summaries);
+        setProfile(userProfile);
+        setSkills(userSkills);
+        setSettings(userSettings);
+        setRecentAttempts(recents);
+        setMidiDevices(mockMidi.getDevices());
+
+        const initial = await pickNextExcerpt(userProfile, userSkills, userSettings);
+        if (!active) return;
+        if (initial) {
+          setActiveExcerpt(initial.detail);
+          setSelectionDecision(initial.decision);
+        }
+        setPhase('PREVIEW');
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : String(err));
+      });
+
+    return () => {
+      active = false;
+      unsubWeb();
+      unsubMock();
+      stopTimersAndSession();
+      metronome.dispose();
+      webMidi.disconnect();
+      corpusRef.current?.close();
+      userRepoRef.current?.close();
+    };
+  }, [handleIncomingMidi, pickNextExcerpt, stopTimersAndSession]);
+
+  // Optional QWERTY keyboard piano listener for Windows desk testing
+  useEffect(() => {
+    if (!qwertyEnabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) {
+        return;
+      }
+      const pitch = QWERTY_TO_MIDI[e.key.toLowerCase()];
+      if (pitch !== undefined) {
+        mockMidiRef.current?.emitNoteOn(pitch, 82, performance.now());
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [qwertyEnabled]);
+
+  const startTempoSession = useCallback(
+    (mode: SessionMode = 'rated_tempo') => {
+      const excerpt = activeExcerptRef.current;
+      if (!excerpt) return;
+
+      stopTimersAndSession();
+      setNoteGrades({});
+      setLastResult(null);
+      setCountInBeat(1);
+      setPhase('COUNT_IN');
+
+      const curSettings = settingsRef.current;
+      const session = createPracticeSession(
+        {
+          excerpt_id: excerpt.excerptId,
+          difficulty_rating: excerpt.difficultyRating,
+          suggested_bpm: excerpt.suggestedBpm,
+          skill_tags: excerpt.skillTags,
+          notes: excerpt.scoreEvents,
+        },
+        {
+          mode,
+          bpm: excerpt.suggestedBpm,
+          live_coloring: curSettings.liveColoring,
+          continuous_metronome: curSettings.continuousMetronome,
+        },
+      );
+      sessionRef.current = session;
+
+      metronomeRef.current?.startCountIn({
+        bpm: excerpt.suggestedBpm,
+        beatsPerBar: excerpt.timeSigNum,
+        continuousAfterCountIn: curSettings.continuousMetronome,
+        volume: curSettings.metronomeVolume,
+        onBeat: (beatNum, isCountIn) => {
+          if (isCountIn) {
+            setCountInBeat(beatNum);
+          }
+        },
+        onPlayStart: (startPerfMs) => {
+          playStartPerfMsRef.current = startPerfMs;
+          setCountInBeat(0);
+          setPhase('PLAYING');
+
+          tickIntervalRef.current = window.setInterval(() => {
+            const activeSession = sessionRef.current;
+            if (!activeSession) return;
+            const elapsed = performance.now() - playStartPerfMsRef.current;
+            const delta = activeSession.tick(elapsed);
+            if (delta.newly_graded.length > 0) {
+              setNoteGrades((prev) => {
+                const next = { ...prev };
+                for (const outcome of delta.newly_graded) {
+                  next[outcome.note_id] = noteGradeToColor(outcome.grade);
+                }
+                return next;
+              });
+            }
+            if (delta.completed) {
+              void finalizeCurrentSession();
+            }
+          }, 80);
+        },
+      });
+    },
+    [finalizeCurrentSession, stopTimersAndSession],
+  );
+
+  const startWaitMode = useCallback(() => {
+    const excerpt = activeExcerptRef.current;
+    if (!excerpt) return;
+
+    stopTimersAndSession();
+    setNoteGrades({});
+    setLastResult(null);
+    setWrongPitchFlash(null);
+
+    const session = createPracticeSession(
+      {
+        excerpt_id: excerpt.excerptId,
+        difficulty_rating: excerpt.difficultyRating,
+        suggested_bpm: excerpt.suggestedBpm,
+        skill_tags: excerpt.skillTags,
+        notes: excerpt.scoreEvents,
+      },
+      {
+        mode: 'unrated_wait',
+        bpm: excerpt.suggestedBpm,
+        live_coloring: true,
+        continuous_metronome: false,
+      },
+    );
+    sessionRef.current = session;
+
+    const initDelta = session.tick(0);
+    setWaitProgress({ step: 0, total: initDelta.total_steps });
+    setPhase('WAIT_MODE');
+  }, [stopTimersAndSession]);
+
+  /**
+   * Windows Dev Simulator: runs a complete rated attempt instantaneously through the real
+   * Rust PracticeSession with realistic simulated MIDI NoteOn timestamps.
+   */
+  const runSimulatedRatedAttempt = useCallback(
+    async (simProfile: SimulationProfile) => {
+      const excerpt = activeExcerptRef.current;
+      if (!excerpt) return;
+
+      stopTimersAndSession();
+      setNoteGrades({});
+      setLastResult(null);
+
+      const curSettings = settingsRef.current;
+      const session = createPracticeSession(
+        {
+          excerpt_id: excerpt.excerptId,
+          difficulty_rating: excerpt.difficultyRating,
+          suggested_bpm: excerpt.suggestedBpm,
+          skill_tags: excerpt.skillTags,
+          notes: excerpt.scoreEvents,
+        },
+        {
+          mode: 'rated_tempo',
+          bpm: excerpt.suggestedBpm,
+          live_coloring: curSettings.liveColoring,
+          continuous_metronome: curSettings.continuousMetronome,
+        },
+      );
+      sessionRef.current = session;
+
+      const simEvents = buildSimulatedPerformance(
+        excerpt.scoreEvents,
+        excerpt.suggestedBpm,
+        simProfile,
+      );
+      for (const ev of simEvents) {
+        session.pushMidi(ev);
+      }
+
+      await finalizeCurrentSession();
+    },
+    [finalizeCurrentSession, stopTimersAndSession],
+  );
+
+  /**
+   * Wait Mode Dev Helper: emits the exact pitches of the current Wait Mode chord step.
+   */
+  const playNextWaitChord = useCallback(() => {
+    const excerpt = activeExcerptRef.current;
+    if (!excerpt || phaseRef.current !== 'WAIT_MODE') return;
+
+    const strikeNotes = excerpt.scoreEvents
+      .filter((n) => !n.is_tied_continuation)
+      .sort((a, b) => a.onset_beats - b.onset_beats);
+
+    // Group into chords matching Rust's 0.02 beat epsilon
+    const chords: number[][] = [];
+    let lastOnset = -999;
+    for (const n of strikeNotes) {
+      if (chords.length === 0 || Math.abs(n.onset_beats - lastOnset) > 0.02) {
+        chords.push([n.midi_pitch]);
+        lastOnset = n.onset_beats;
+      } else {
+        chords[chords.length - 1].push(n.midi_pitch);
+      }
+    }
+
+    const stepIdx = waitProgress.step;
+    const pitches = chords[stepIdx];
+    if (!pitches) return;
+    for (const p of pitches) {
+      mockMidiRef.current?.emitNoteOn(p, 84, performance.now());
+    }
+  }, [waitProgress.step]);
+
+  const stopAndReturnToPreview = useCallback(() => {
+    stopTimersAndSession();
+    setCountInBeat(0);
+    setNoteGrades({});
+    setPhase('PREVIEW');
+  }, [stopTimersAndSession]);
+
+  const loadNextExcerpt = useCallback(async () => {
+    stopTimersAndSession();
+    setNoteGrades({});
+    setLastResult(null);
+    setCountInBeat(0);
+
+    // Use the already-preloaded excerpt immediately for zero-latency transition!
+    if (preloadedNext) {
+      setActiveExcerpt(preloadedNext.detail);
+      setSelectionDecision(preloadedNext.decision);
+      setPreloadedNext(null);
+      setPhase('PREVIEW');
+      return;
+    }
+
+    setPhase('LOADING');
+    const nextItem = await pickNextExcerpt(
+      profileRef.current,
+      skillsRef.current,
+      settingsRef.current,
+      activeExcerptRef.current?.excerptId,
+    );
+    if (nextItem) {
+      setActiveExcerpt(nextItem.detail);
+      setSelectionDecision(nextItem.decision);
+    }
+    setPhase('PREVIEW');
+  }, [pickNextExcerpt, preloadedNext, stopTimersAndSession]);
+
+  const selectManualExcerpt = useCallback(
+    async (excerptId: string) => {
+      const corpus = corpusRef.current;
+      if (!corpus) return;
+      stopTimersAndSession();
+      setNoteGrades({});
+      setLastResult(null);
+      setPreloadedNext(null);
+      const detail = await corpus.getExcerpt(excerptId);
+      if (detail) {
+        setActiveExcerpt(detail);
+        setSelectionDecision({
+          selected_excerpt_id: excerptId,
+          used_fallback_seen: false,
+          score: 1,
+          reason: 'Manually selected excerpt',
+        });
+        setPhase('PREVIEW');
+      }
+    },
+    [stopTimersAndSession],
+  );
+
+  const updateSettings = useCallback(async (patch: Partial<UserSettings>) => {
+    const next = { ...settingsRef.current, ...patch };
+    setSettings(next);
+    await userRepoRef.current?.saveSettings(next);
+  }, []);
+
+  const resetCalibration = useCallback(async (startingRating = 1000) => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) return;
+    const nextProfile = await userRepo.resetCalibration(startingRating);
+    setProfile(nextProfile);
+  }, []);
+
+  const connectWebMidi = useCallback(async (): Promise<string> => {
+    const webMidi = webMidiRef.current;
+    if (!webMidi || !webMidi.isSupported()) {
+      return 'Web MIDI not supported in this browser (use Chrome/Edge or Mock Simulator)';
+    }
+    try {
+      const found = await webMidi.connect();
+      const mockDevices = mockMidiRef.current?.getDevices() ?? [];
+      setMidiDevices([...found, ...mockDevices]);
+      return found.length > 0
+        ? `Connected: ${found.map((d) => d.name).join(', ')}`
+        : 'Web MIDI active — no hardware MIDI keyboard detected yet';
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
+  const userGrade: GradeDisplay | null = engineInfo ? getGradeBand(profile.rating) : null;
+
+  return {
+    phase,
+    error,
+    engineInfo,
+    profile,
+    userGrade,
+    skills,
+    settings,
+    recentAttempts,
+    allExcerpts,
+    activeExcerpt,
+    selectionDecision,
+    preloadedNext,
+    countInBeat,
+    noteGrades,
+    lastResult,
+    waitProgress,
+    wrongPitchFlash,
+    midiDevices,
+    lastPlayedNote,
+    qwertyEnabled,
+    setQwertyEnabled,
+    startTempoSession,
+    startWaitMode,
+    finishEarly: finalizeCurrentSession,
+    stopAndReturnToPreview,
+    loadNextExcerpt,
+    selectManualExcerpt,
+    runSimulatedRatedAttempt,
+    playNextWaitChord,
+    updateSettings,
+    resetCalibration,
+    connectWebMidi,
+  };
+}

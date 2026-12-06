@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { openWebCorpus } from './adapters/db/webSqlite';
-import type { CorpusRepo, ExcerptDetail, ExcerptSummary } from './adapters/db/types';
-import { getEngineInfo, getGradeBand, initEngine, type EngineInfo } from './adapters/engine';
+import { useCallback, useMemo, useState } from 'react';
+import { DevMidiSimulator } from './components/DevMidiSimulator';
+import { ReviewDrawer } from './components/ReviewDrawer';
+import { SettingsModal } from './components/SettingsModal';
 import { SheetMusicView } from './components/SheetMusicView';
-import type { NoteGradeColor } from './renderer/types';
+import { StatsModal } from './components/StatsModal';
+import { midiPitchToName, usePracticeSession } from './state/usePracticeSession';
 
 const MAJOR_KEYS: Record<number, string> = {
   [-7]: 'C♭',
@@ -48,242 +49,250 @@ function formatKey(fifths: number, mode: string): string {
 }
 
 export function App() {
-  const repoRef = useRef<CorpusRepo | null>(null);
-  const [info, setInfo] = useState<EngineInfo | null>(null);
-  const [excerpts, setExcerpts] = useState<ExcerptSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('');
-  const [activeExcerpt, setActiveExcerpt] = useState<ExcerptDetail | null>(null);
+  const ps = usePracticeSession();
   const [mappedNoteIds, setMappedNoteIds] = useState<string[]>([]);
-  const [noteGrades, setNoteGrades] = useState<Record<string, NoteGradeColor>>({});
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([initEngine(), openWebCorpus('/corpus_dev.db')])
-      .then(async ([, repo]) => {
-        if (!active) {
-          repo.close();
-          return;
-        }
-        repoRef.current = repo;
-        const engineInfo = getEngineInfo();
-        const schemaVersion = await repo.getSchemaVersion();
-        if (schemaVersion !== engineInfo.corpus_schema_version) {
-          throw new Error(
-            `Corpus schema mismatch: DB v${schemaVersion} != Engine v${engineInfo.corpus_schema_version}`,
-          );
-        }
-        const list = await repo.listExcerpts();
-        if (!active) return;
-        setInfo(engineInfo);
-        setExcerpts(list);
-        if (list.length > 0) {
-          setSelectedId(list[0].excerptId);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : String(err));
-      });
-
-    return () => {
-      active = false;
-      repoRef.current?.close();
-      repoRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const repo = repoRef.current;
-    if (!repo || !selectedId) return;
-
-    let active = true;
-    setNoteGrades({});
-    setMappedNoteIds([]);
-
-    repo
-      .getExcerpt(selectedId)
-      .then((detail) => {
-        if (!active) return;
-        setActiveExcerpt(detail);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : String(err));
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedId]);
-
-  const activeGrade = useMemo(() => {
-    if (!info || !activeExcerpt) return null;
-    return getGradeBand(activeExcerpt.difficultyRating);
-  }, [info, activeExcerpt]);
-
-  const matchedExpectedCount = useMemo(() => {
-    if (!activeExcerpt || mappedNoteIds.length === 0) return 0;
-    const mappedSet = new Set(mappedNoteIds);
-    return activeExcerpt.scoreEvents.filter((ev) => mappedSet.has(ev.note_id)).length;
-  }, [activeExcerpt, mappedNoteIds]);
+  const [showStats, setShowStats] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
   const handleRendered = useCallback((ids: string[]) => {
     setMappedNoteIds(ids);
   }, []);
 
-  function handleSimulateGrading() {
-    if (!activeExcerpt) return;
-    const grades: Record<string, NoteGradeColor> = {};
-    activeExcerpt.scoreEvents.forEach((ev, idx) => {
-      if (idx % 10 === 7) {
-        grades[ev.note_id] = 'missed';
-      } else if (idx % 7 === 4) {
-        grades[ev.note_id] = 'timing_off';
-      } else {
-        grades[ev.note_id] = 'correct';
-      }
-    });
-    setNoteGrades(grades);
-  }
+  const matchedExpectedCount = useMemo(() => {
+    if (!ps.activeExcerpt || mappedNoteIds.length === 0) return 0;
+    const mappedSet = new Set(mappedNoteIds);
+    return ps.activeExcerpt.scoreEvents.filter((ev) => mappedSet.has(ev.note_id)).length;
+  }, [ps.activeExcerpt, mappedNoteIds]);
 
-  function handleResetColors() {
-    setNoteGrades({});
-  }
-
-  function handleNextExcerpt() {
-    if (excerpts.length === 0) return;
-    const currentIdx = excerpts.findIndex((ex) => ex.excerptId === selectedId);
-    const nextIdx = (currentIdx + 1) % excerpts.length;
-    setSelectedId(excerpts[nextIdx].excerptId);
-  }
-
-  const gradeCounts = useMemo(() => {
-    const counts = { correct: 0, timing_off: 0, missed: 0 };
-    for (const g of Object.values(noteGrades)) {
-      if (g === 'correct') counts.correct += 1;
-      else if (g === 'timing_off') counts.timing_off += 1;
-      else if (g === 'missed') counts.missed += 1;
-    }
-    return counts;
-  }, [noteGrades]);
+  const isBusyPlaying = ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING';
 
   return (
     <div className="app-layout">
-      <header className="top-bar">
+      <header className={`top-bar ${isBusyPlaying ? 'top-bar-dimmed' : ''}`}>
         <div className="brand-group">
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            data-testid="open-stats-btn"
+            onClick={() => setShowStats(true)}
+          >
+            Stats
+          </button>
           <h1>PianoSightRead</h1>
-          <span className="pill" data-testid="engine-status">
-            {error
-              ? `Error: ${error}`
-              : info
-                ? `${info.name} v${info.version} · Schema v${info.corpus_schema_version}`
-                : 'Loading Engine & Corpus...'}
-          </span>
+          {ps.userGrade && (
+            <span className="pill pill-rating" data-testid="user-rating-pill">
+              {ps.userGrade.label} ({Math.round(ps.profile.rating)})
+              {ps.profile.rating_rd > 120 ? ' · Calibrating' : ''}
+            </span>
+          )}
         </div>
 
-        <div className="picker-group">
-          <label htmlFor="excerpt-select" className="sr-only">
-            Select Sight-Reading Excerpt
-          </label>
-          <select
-            id="excerpt-select"
-            data-testid="excerpt-select"
-            className="excerpt-select"
-            value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
-            disabled={excerpts.length === 0}
+        <div className="top-bar-right">
+          <span className="pill" data-testid="engine-status">
+            {ps.error
+              ? `Error: ${ps.error}`
+              : ps.engineInfo
+                ? `${ps.engineInfo.name} v${ps.engineInfo.version} · Schema v${ps.engineInfo.corpus_schema_version}`
+                : 'Loading Engine...'}
+          </span>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            data-testid="open-settings-btn"
+            onClick={() => setShowSettings(true)}
           >
-            {excerpts.map((ex) => (
-              <option key={ex.excerptId} value={ex.excerptId}>
-                Grade {ex.gradeBand} ({Math.round(ex.difficultyRating)}) — {ex.title} (mm.{' '}
-                {ex.measureStart}–{ex.measureEnd})
-              </option>
-            ))}
-          </select>
+            Settings & MIDI
+          </button>
         </div>
       </header>
 
-      {activeExcerpt && (
+      {ps.activeExcerpt && (
         <section className="meta-strip" data-testid="excerpt-meta">
           <div className="meta-title">
-            <strong data-testid="excerpt-title">{activeExcerpt.title}</strong>
+            <strong data-testid="excerpt-title">{ps.activeExcerpt.title}</strong>
             <span className="meta-composer">
-              {activeExcerpt.composer} · mm. {activeExcerpt.measureStart}–{activeExcerpt.measureEnd}
+              {ps.activeExcerpt.composer} · mm. {ps.activeExcerpt.measureStart}–
+              {ps.activeExcerpt.measureEnd}
             </span>
           </div>
           <div className="meta-badges">
-            {activeGrade && (
-              <span className="badge badge-grade" data-testid="grade-output">
-                {activeGrade.label} ({Math.round(activeExcerpt.difficultyRating)})
-              </span>
-            )}
-            <span className="badge">♩ = {activeExcerpt.suggestedBpm}</span>
+            <span className="badge badge-grade" data-testid="grade-output">
+              Excerpt Grade {ps.activeExcerpt.gradeBand} (
+              {Math.round(ps.activeExcerpt.difficultyRating)})
+            </span>
+            <span className="badge">♩ = {ps.activeExcerpt.suggestedBpm}</span>
             <span className="badge">
-              {activeExcerpt.timeSigNum}/{activeExcerpt.timeSigDen}
+              {ps.activeExcerpt.timeSigNum}/{ps.activeExcerpt.timeSigDen}
             </span>
             <span className="badge">
-              {formatKey(activeExcerpt.keyFifths, activeExcerpt.mode)}
+              {formatKey(ps.activeExcerpt.keyFifths, ps.activeExcerpt.mode)}
             </span>
             <span className="badge badge-muted" data-testid="note-mapping-status">
-              Notes mapped: {matchedExpectedCount}/{activeExcerpt.scoreEvents.length}
+              Notes mapped: {matchedExpectedCount}/{ps.activeExcerpt.scoreEvents.length}
             </span>
           </div>
         </section>
       )}
 
+      {ps.phase === 'COUNT_IN' && (
+        <div className="count-in-banner" data-testid="count-in-banner">
+          Count-In: Beat <strong>{ps.countInBeat}</strong> of {ps.activeExcerpt?.timeSigNum ?? 4}
+        </div>
+      )}
+
+      {ps.phase === 'WAIT_MODE' && (
+        <div className="wait-banner" data-testid="wait-mode-banner">
+          <span>
+            <strong>Wait Mode (Unrated):</strong> Step {ps.waitProgress.step} /{' '}
+            {ps.waitProgress.total}
+          </span>
+          {ps.wrongPitchFlash !== null && (
+            <span className="wrong-flash">
+              Try again (pressed {midiPitchToName(ps.wrongPitchFlash)})
+            </span>
+          )}
+        </div>
+      )}
+
       <main className="paper-stage">
         <SheetMusicView
-          mxlBlob={activeExcerpt?.mxlBlob ?? null}
-          measureCount={activeExcerpt?.measureCount ?? 8}
-          noteGrades={noteGrades}
+          mxlBlob={ps.activeExcerpt?.mxlBlob ?? null}
+          measureCount={ps.activeExcerpt?.measureCount ?? 8}
+          noteGrades={ps.noteGrades}
           onRendered={handleRendered}
         />
       </main>
 
-      <footer className="action-bar">
-        <div className="action-buttons">
-          <button
-            type="button"
-            className="btn btn-primary"
-            data-testid="simulate-grading-btn"
-            onClick={handleSimulateGrading}
-            disabled={!activeExcerpt || mappedNoteIds.length === 0}
-          >
-            Simulate Grading (Green / Amber / Red)
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            data-testid="reset-colors-btn"
-            onClick={handleResetColors}
-            disabled={Object.keys(noteGrades).length === 0}
-          >
-            Reset Colors
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            data-testid="next-excerpt-btn"
-            onClick={handleNextExcerpt}
-            disabled={excerpts.length <= 1}
-          >
-            Next Excerpt →
-          </button>
-        </div>
+      {ps.phase === 'REVIEW' && ps.lastResult ? (
+        <ReviewDrawer
+          result={ps.lastResult}
+          preloadedNext={ps.preloadedNext}
+          onNextExcerpt={() => void ps.loadNextExcerpt()}
+          onRetryWaitMode={ps.startWaitMode}
+        />
+      ) : (
+        <footer className="action-bar" data-testid="practice-action-bar">
+          <div className="action-buttons">
+            {ps.phase === 'PREVIEW' && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="start-count-in-btn"
+                  disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
+                  onClick={() => ps.startTempoSession('rated_tempo')}
+                >
+                  ▶ Start Count-In (Rated)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  data-testid="start-wait-btn"
+                  disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
+                  onClick={ps.startWaitMode}
+                >
+                  Wait Mode (Unrated)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  data-testid="next-excerpt-btn"
+                  disabled={ps.allExcerpts.length <= 1}
+                  onClick={() => void ps.loadNextExcerpt()}
+                >
+                  Skip / Next Excerpt →
+                </button>
+              </>
+            )}
 
-        <div className="legend" data-testid="grade-legend">
-          <span className="legend-item legend-correct">
-            ● Correct: {gradeCounts.correct}
-          </span>
-          <span className="legend-item legend-timing">
-            ● Timing Off: {gradeCounts.timing_off}
-          </span>
-          <span className="legend-item legend-missed">
-            ● Missed: {gradeCounts.missed}
-          </span>
-        </div>
-      </footer>
+            {(ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING') && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="finish-now-btn"
+                  disabled={ps.phase !== 'PLAYING'}
+                  onClick={() => void ps.finishEarly()}
+                >
+                  Finish & Grade
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={ps.stopAndReturnToPreview}
+                >
+                  Cancel
+                </button>
+              </>
+            )}
+
+            {ps.phase === 'WAIT_MODE' && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                data-testid="exit-wait-btn"
+                onClick={ps.stopAndReturnToPreview}
+              >
+                Exit Wait Mode
+              </button>
+            )}
+          </div>
+
+          <div className="picker-inline">
+            <label htmlFor="excerpt-select" className="sr-only">
+              Jump to Excerpt
+            </label>
+            <select
+              id="excerpt-select"
+              data-testid="excerpt-select"
+              className="excerpt-select"
+              value={ps.activeExcerpt?.excerptId ?? ''}
+              disabled={isBusyPlaying || ps.allExcerpts.length === 0}
+              onChange={(e) => void ps.selectManualExcerpt(e.target.value)}
+            >
+              {ps.allExcerpts.map((ex) => (
+                <option key={ex.excerptId} value={ex.excerptId}>
+                  Grade {ex.gradeBand} ({Math.round(ex.difficultyRating)}) — {ex.title} (mm.{' '}
+                  {ex.measureStart}–{ex.measureEnd})
+                </option>
+              ))}
+            </select>
+          </div>
+        </footer>
+      )}
+
+      {import.meta.env.DEV && (
+        <DevMidiSimulator
+          phase={ps.phase}
+          qwertyEnabled={ps.qwertyEnabled}
+          onToggleQwerty={ps.setQwertyEnabled}
+          onSimulateRated={(simProfile) => void ps.runSimulatedRatedAttempt(simProfile)}
+          onPlayNextWaitChord={ps.playNextWaitChord}
+        />
+      )}
+
+      {showStats && (
+        <StatsModal
+          profile={ps.profile}
+          grade={ps.userGrade}
+          skills={ps.skills}
+          recentAttempts={ps.recentAttempts}
+          onClose={() => setShowStats(false)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          settings={ps.settings}
+          midiDevices={ps.midiDevices}
+          lastPlayedNote={ps.lastPlayedNote}
+          onUpdateSettings={(patch) => void ps.updateSettings(patch)}
+          onConnectWebMidi={ps.connectWebMidi}
+          onResetCalibration={(r) => void ps.resetCalibration(r)}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
     </div>
   );
 }

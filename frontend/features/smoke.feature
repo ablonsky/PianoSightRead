@@ -1,22 +1,25 @@
-Feature: Sheet music loading and note coloring
-  As a pianist practicing sight-reading
-  I want the app to load real MusicXML excerpts from the local SQLite database
-  And render grand-staff sheet music with green, amber, and red note feedback
+Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
+  As a pianist practicing sight-reading offline
+  I want to read real sheet music, get pitch and rhythm grades, review mistakes while the next piece preloads, and practice tricky bars in unrated Wait Mode
 
-  Scenario: Opening the app loads the Rust WASM engine and renders real sheet music
+  Scenario: Opening the app loads the Rust WASM engine and renders a calibrated excerpt
     Given I open the PianoSightRead app
     Then the engine status badge shows "sightread-engine"
     And the sheet music container renders an SVG score
     And rendered SVG notes are mapped to canonical score events
 
-  Scenario: Simulating grading colors rendered noteheads and reset clears them
+  Scenario: Completing a rated sight-reading attempt reveals colored review, updates rating, and preloads the next excerpt
     Given I open the PianoSightRead app
-    When I click the Simulate Grading button
-    Then rendered noteheads include "correct", "timing_off", and "missed" grades
-    When I click the Reset Colors button
-    Then no rendered noteheads have active error grades
+    When I simulate a "good" rated sight-reading performance
+    Then the review drawer displays pitch, rhythm, and updated rating
+    And rendered SVG noteheads show graded feedback
+    And the current excerpt stays displayed while the next excerpt preloads
+    When I click Next Sight-Reading Excerpt from the review drawer
+    Then a different unseen excerpt is displayed cleanly
 
-  Scenario: Switching to the next excerpt loads a different piece
+  Scenario: Practicing in unrated Wait Mode advances chord-by-chord without changing rating
     Given I open the PianoSightRead app
-    When I click the Next Excerpt button
-    Then the displayed excerpt title changes and renders an SVG score
+    When I enter unrated Wait Mode
+    And I play the next Wait Mode chord via the simulator
+    Then Wait Mode advances to step 1 and colors the played notes green
+    And my sight-reading rating remains unchanged

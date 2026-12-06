@@ -3,16 +3,22 @@ import { createBdd } from 'playwright-bdd';
 
 const { Given, When, Then } = createBdd();
 
-let previousTitle = '';
+let initialExcerptTitle = '';
+let initialRatingText = '';
 
 Given('I open the PianoSightRead app', async ({ page }) => {
   await page.goto('/');
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+
   await expect(page.getByTestId('engine-status')).toContainText('sightread-engine');
   await expect(page.locator('[data-testid="osmd-container"] svg').first()).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByTestId('simulate-grading-btn')).toBeEnabled();
-  previousTitle = (await page.getByTestId('excerpt-title').textContent()) ?? '';
+  await expect(page.getByTestId('start-count-in-btn')).toBeEnabled();
+
+  initialExcerptTitle = (await page.getByTestId('excerpt-title').textContent()) ?? '';
+  initialRatingText = (await page.getByTestId('user-rating-pill').textContent()) ?? '';
 });
 
 Then('the engine status badge shows {string}', async ({ page }, text: string) => {
@@ -31,48 +37,73 @@ Then('rendered SVG notes are mapped to canonical score events', async ({ page })
   const mapped = Number(match![1]);
   const total = Number(match![2]);
   expect(total).toBeGreaterThan(10);
-  // Expect high deterministic alignment between Python score_events and OSMD SVG noteheads
   expect(mapped / total).toBeGreaterThanOrEqual(0.95);
 });
 
-When('I click the Simulate Grading button', async ({ page }) => {
-  await page.getByTestId('simulate-grading-btn').click();
-});
-
-Then(
-  'rendered noteheads include {string}, {string}, and {string} grades',
-  async ({ page }, g1: string, g2: string, g3: string) => {
-    for (const grade of [g1, g2, g3]) {
-      const count = await page
-        .locator(`[data-testid="osmd-container"] [data-note-grade="${grade}"]`)
-        .count();
-      expect(count, `Expected rendered noteheads with grade "${grade}"`).toBeGreaterThan(0);
-    }
+When(
+  'I simulate a {string} rated sight-reading performance',
+  async ({ page }, profile: string) => {
+    const testId =
+      profile === 'perfect'
+        ? 'sim-perfect-btn'
+        : profile === 'struggling'
+          ? 'sim-struggling-btn'
+          : 'sim-good-btn';
+    await page.getByTestId(testId).click();
   },
 );
 
-When('I click the Reset Colors button', async ({ page }) => {
-  await page.getByTestId('reset-colors-btn').click();
+Then('the review drawer displays pitch, rhythm, and updated rating', async ({ page }) => {
+  await expect(page.getByTestId('review-drawer')).toBeVisible();
+  await expect(page.getByTestId('review-composite')).toContainText('%');
+  await expect(page.getByTestId('review-pitch')).toContainText('%');
+  await expect(page.getByTestId('review-rhythm')).toContainText('%');
+  await expect(page.getByTestId('review-rating-delta')).not.toHaveText('Unrated');
 });
 
-Then('no rendered noteheads have active error grades', async ({ page }) => {
-  const coloredCount = await page
-    .locator(
-      '[data-testid="osmd-container"] [data-note-grade="correct"], [data-testid="osmd-container"] [data-note-grade="timing_off"], [data-testid="osmd-container"] [data-note-grade="missed"]',
-    )
+Then('rendered SVG noteheads show graded feedback', async ({ page }) => {
+  const correctCount = await page
+    .locator('[data-testid="osmd-container"] [data-note-grade="correct"]')
     .count();
-  expect(coloredCount).toBe(0);
+  expect(correctCount).toBeGreaterThan(0);
 });
 
-When('I click the Next Excerpt button', async ({ page }) => {
-  await page.getByTestId('next-excerpt-btn').click();
+Then('the current excerpt stays displayed while the next excerpt preloads', async ({ page }) => {
+  await expect(page.getByTestId('excerpt-title')).toHaveText(initialExcerptTitle);
+  await expect(page.getByTestId('preload-ready')).toBeVisible({ timeout: 10_000 });
 });
 
-Then('the displayed excerpt title changes and renders an SVG score', async ({ page }) => {
-  await expect(page.getByTestId('excerpt-title')).not.toHaveText(previousTitle, {
+When('I click Next Sight-Reading Excerpt from the review drawer', async ({ page }) => {
+  await page.getByTestId('review-next-btn').click();
+});
+
+Then('a different unseen excerpt is displayed cleanly', async ({ page }) => {
+  await expect(page.getByTestId('review-drawer')).toBeHidden();
+  await expect(page.getByTestId('excerpt-title')).not.toHaveText(initialExcerptTitle, {
     timeout: 10_000,
   });
   await expect(page.locator('[data-testid="osmd-container"] svg').first()).toBeVisible({
     timeout: 10_000,
   });
+});
+
+When('I enter unrated Wait Mode', async ({ page }) => {
+  await page.getByTestId('start-wait-btn').click();
+  await expect(page.getByTestId('wait-mode-banner')).toBeVisible();
+});
+
+When('I play the next Wait Mode chord via the simulator', async ({ page }) => {
+  await page.getByTestId('sim-wait-chord-btn').click();
+});
+
+Then('Wait Mode advances to step 1 and colors the played notes green', async ({ page }) => {
+  await expect(page.getByTestId('wait-mode-banner')).toContainText('Step 1 /');
+  const greenCount = await page
+    .locator('[data-testid="osmd-container"] [data-note-grade="correct"]')
+    .count();
+  expect(greenCount).toBeGreaterThan(0);
+});
+
+Then('my sight-reading rating remains unchanged', async ({ page }) => {
+  await expect(page.getByTestId('user-rating-pill')).toHaveText(initialRatingText);
 });

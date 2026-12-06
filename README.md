@@ -56,7 +56,7 @@ flowchart LR
 
 ## Current Project Status
 
-**Milestone 1 Complete:** Offline Python `pipeline/` generates `corpus_dev.db` (real public-domain works spanning Grades 1–8), `frontend/` loads `.mxl` excerpts locally via `sql.js` WASM SQLite, renders grand-staff notation with **OpenSheetMusicDisplay (OSMD)**, and applies deterministic green/amber/red notehead coloring—verified across `cargo test`, `pytest`, `vitest`, and Cucumber/Playwright BDD tests.
+**Milestone 2 Complete:** Full offline sight-reading loop running locally on Windows—pure Rust WASM Core Engine (MIDI decoder, Tempo-Guided forgiving evaluator, unrated Wait Mode, Glicko-2 rating + skill EMA tracking, adaptive unseen selector), `corpus_dev.db` + persistent `user.db` (`sql.js`), Web Audio 1-bar count-in metronome (continuous click toggle), post-play/live OSMD note coloring, background preloading on Review, Progress/Settings modals, and Web MIDI + Mock Piano Simulator. Ready for **Milestone 3** (Capacitor iPad shell + CoreMIDI/BLE MIDI plugin + free GitHub Actions macOS `.ipa` builds).
 
 ### Quickstart on Windows (PowerShell)
 
