@@ -238,8 +238,16 @@ def ensure_apple_account(plumesign: Path, *, check_only: bool) -> bool:
         print("Run `make deploy` when ready to sign in with your free Apple ID.")
         return False
 
-    print("Launching `plumesign account login` (uses your free Apple ID + 2FA)...")
-    login = subprocess.run([str(plumesign), "account", "login"], check=False)
+    if not sys.stdin.isatty():
+        print("Non-interactive terminal; run `.tools\\plumesign.exe account login -u <email>` first.")
+        return False
+
+    email = input("Enter your Apple ID email (or leave blank to cancel): ").strip()
+    if not email:
+        return False
+
+    print("Launching `plumesign account login` (will prompt securely for password & 2FA)...")
+    login = subprocess.run([str(plumesign), "account", "login", "-u", email], check=False)
     return login.returncode == 0
 
 
