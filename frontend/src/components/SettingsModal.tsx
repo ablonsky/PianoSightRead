@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import type { UserSettings } from '../adapters/db/userDb';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
+import { isNativeIos } from '../adapters/platform';
 
 export interface SettingsModalProps {
   settings: UserSettings;
   midiDevices: MidiDeviceInfo[];
   lastPlayedNote: string | null;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
-  onConnectWebMidi: () => Promise<string>;
+  onConnectMidi: () => Promise<string>;
   onResetCalibration: (startingRating: number) => void;
   onClose: () => void;
 }
@@ -17,15 +18,16 @@ export function SettingsModal({
   midiDevices,
   lastPlayedNote,
   onUpdateSettings,
-  onConnectWebMidi,
+  onConnectMidi,
   onResetCalibration,
   onClose,
 }: SettingsModalProps) {
   const [midiMessage, setMidiMessage] = useState<string | null>(null);
   const [startRating, setStartRating] = useState<number>(1000);
+  const nativeIos = isNativeIos();
 
   async function handleConnectMidi() {
-    const msg = await onConnectWebMidi();
+    const msg = await onConnectMidi();
     setMidiMessage(msg);
   }
 
@@ -101,13 +103,13 @@ export function SettingsModal({
           <h3>MIDI Piano Connection</h3>
           <div className="midi-row">
             <button type="button" className="btn btn-primary" onClick={handleConnectMidi}>
-              Scan / Connect Web MIDI Piano
+              {nativeIos ? 'Connect Bluetooth MIDI Piano' : 'Scan / Connect Web MIDI Piano'}
             </button>
             {lastPlayedNote && <span className="badge">Last Key: {lastPlayedNote}</span>}
           </div>
           {midiMessage && <p className="muted-copy">{midiMessage}</p>}
           <p className="muted-copy">
-            Active transports: {midiDevices.map((d) => d.name).join(', ') || 'None'}
+            Connected MIDI devices: {midiDevices.map((d) => d.name).join(', ') || 'None'}
           </p>
         </section>
 

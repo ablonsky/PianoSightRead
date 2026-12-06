@@ -34,8 +34,10 @@ import {
   qwertyCodeToMidi,
   type SimulationProfile,
 } from '../adapters/midi/mockMidi';
+import { NativeCoreMidiTransport } from '../adapters/midi/nativeMidi';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
 import { WebMidiTransport } from '../adapters/midi/webMidi';
+import { isNativeIos, setScreenKeepAwake } from '../adapters/platform';
 import type { NoteGradeColor } from '../renderer/types';
 
 export type SessionPhase =
@@ -75,6 +77,7 @@ export function usePracticeSession() {
   const sessionRef = useRef<PracticeSessionHandle | null>(null);
   const metronomeRef = useRef<WebAudioMetronome | null>(null);
   const synthRef = useRef<WebAudioPianoSynth | null>(null);
+  const nativeMidiRef = useRef<NativeCoreMidiTransport | null>(null);
   const webMidiRef = useRef<WebMidiTransport | null>(null);
   const mockMidiRef = useRef<MockMidiTransport | null>(null);
   const tickIntervalRef = useRef<number | null>(null);
@@ -304,15 +307,31 @@ export function usePracticeSession() {
     let active = true;
     const metronome = new WebAudioMetronome();
     const synth = new WebAudioPianoSynth();
+    const nativeMidi = new NativeCoreMidiTransport();
     const webMidi = new WebMidiTransport();
     const mockMidi = new MockMidiTransport();
     metronomeRef.current = metronome;
     synthRef.current = synth;
+    nativeMidiRef.current = nativeMidi;
     webMidiRef.current = webMidi;
     mockMidiRef.current = mockMidi;
 
+    const unsubNative = nativeMidi.onMidi(handleIncomingMidi);
+    const unsubNativeDevices = nativeMidi.onDevicesChanged((devices) => {
+      setMidiDevices(devices);
+    });
     const unsubWeb = webMidi.onMidi(handleIncomingMidi);
     const unsubMock = mockMidi.onMidi(handleIncomingMockMidi);
+
+    if (isNativeIos()) {
+      void setScreenKeepAwake(true);
+      void nativeMidi
+        .connect()
+        .then((devices) => {
+          if (active) setMidiDevices(devices);
+        })
+        .catch(() => {});
+    }
 
     Promise.all([initEngine(), openWebCorpus('/corpus_dev.db'), openWebUserRepo()])
       .then(async ([, corpus, userRepo]) => {
@@ -346,7 +365,9 @@ export function usePracticeSession() {
         setSkills(userSkills);
         setSettings(userSettings);
         setRecentAttempts(recents);
-        setMidiDevices(mockMidi.getDevices());
+        if (!isNativeIos()) {
+          setMidiDevices(mockMidi.getDevices());
+        }
 
         const initial = await pickNextExcerpt(userProfile, userSkills, userSettings);
         if (!active) return;
@@ -363,11 +384,15 @@ export function usePracticeSession() {
 
     return () => {
       active = false;
+      unsubNative();
+      unsubNativeDevices();
       unsubWeb();
       unsubMock();
       stopTimersAndSession();
+      void setScreenKeepAwake(false);
       metronome.dispose();
       synth.dispose();
+      nativeMidi.disconnect();
       webMidi.disconnect();
       corpusRef.current?.close();
       userRepoRef.current?.close();
@@ -660,7 +685,21 @@ export function usePracticeSession() {
     setProfile(nextProfile);
   }, []);
 
-  const connectWebMidi = useCallback(async (): Promise<string> => {
+  const connectMidi = useCallback(async (): Promise<string> => {
+    if (isNativeIos()) {
+      const nativeMidi = nativeMidiRef.current;
+      if (!nativeMidi) return 'CoreMIDI plugin unavailable';
+      try {
+        const found = await nativeMidi.openBluetoothMidiPicker();
+        setMidiDevices(found);
+        return found.length > 0
+          ? `Connected: ${found.map((d) => d.name).join(', ')}`
+          : 'Bluetooth MIDI picker opened — select your digital piano to connect';
+      } catch (err: unknown) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    }
+
     const webMidi = webMidiRef.current;
     if (!webMidi || !webMidi.isSupported()) {
       return 'Web MIDI not supported in this browser (use Chrome/Edge or Mock Simulator)';
@@ -720,6 +759,6 @@ export function usePracticeSession() {
     playNextWaitChord,
     updateSettings,
     resetCalibration,
-    connectWebMidi,
+    connectMidi,
   };
 }

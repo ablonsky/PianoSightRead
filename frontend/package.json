@@ -13,12 +13,17 @@
     "test:bdd": "bddgen && playwright test"
   },
   "dependencies": {
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "capacitor-core-midi": "file:../ios-plugin/capacitor-core-midi",
     "opensheetmusicdisplay": "^3.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sql.js": "^1.17.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/ios": "^9.1.0",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",

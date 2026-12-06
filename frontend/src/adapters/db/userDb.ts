@@ -1,8 +1,11 @@
+import { Directory, Filesystem } from '@capacitor/filesystem';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import type { SessionMode, SessionResult, SkillStat, UserProfile } from '../engine';
+import { isNativePlatform } from '../platform';
 
 const STORAGE_KEY = 'pianosightread_user_db_v1';
+const NATIVE_USER_DB_FILE = 'user.db';
 
 const USER_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS user_profile (
@@ -162,8 +165,16 @@ class WebSqlUserRepo implements UserRepo {
   private flush(): void {
     if (!this.persistToStorage || typeof window === 'undefined') return;
     try {
-      const data = this.db.export();
-      window.localStorage.setItem(STORAGE_KEY, uint8ToBase64(data));
+      const b64 = uint8ToBase64(this.db.export());
+      if (isNativePlatform()) {
+        void Filesystem.writeFile({
+          path: NATIVE_USER_DB_FILE,
+          data: b64,
+          directory: Directory.Documents,
+        }).catch(() => {});
+      } else {
+        window.localStorage.setItem(STORAGE_KEY, b64);
+      }
     } catch {
       // Ignore storage quota errors in private browsing
     }
@@ -387,11 +398,28 @@ class WebSqlUserRepo implements UserRepo {
 
 export async function openWebUserRepo(): Promise<UserRepo> {
   const SQL = await getSqlJs();
-  let db: Database;
-  const saved = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null;
-  if (saved) {
+  let savedBase64: string | null = null;
+
+  if (isNativePlatform()) {
     try {
-      db = new SQL.Database(base64ToUint8(saved));
+      const file = await Filesystem.readFile({
+        path: NATIVE_USER_DB_FILE,
+        directory: Directory.Documents,
+      });
+      if (typeof file.data === 'string' && file.data.length > 0) {
+        savedBase64 = file.data;
+      }
+    } catch {
+      // Fresh install on iPad — user.db will be created on first flush
+    }
+  } else if (typeof window !== 'undefined') {
+    savedBase64 = window.localStorage.getItem(STORAGE_KEY);
+  }
+
+  let db: Database;
+  if (savedBase64) {
+    try {
+      db = new SQL.Database(base64ToUint8(savedBase64));
     } catch {
       db = new SQL.Database();
     }

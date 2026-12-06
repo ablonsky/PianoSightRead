@@ -293,7 +293,7 @@ export function App() {
           midiDevices={ps.midiDevices}
           lastPlayedNote={ps.lastPlayedNote}
           onUpdateSettings={(patch) => void ps.updateSettings(patch)}
-          onConnectWebMidi={ps.connectWebMidi}
+          onConnectMidi={ps.connectMidi}
           onResetCalibration={(r) => void ps.resetCalibration(r)}
           onClose={() => setShowSettings(false)}
         />
