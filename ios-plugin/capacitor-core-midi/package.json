@@ -1,0 +1,23 @@
+{
+  "name": "capacitor-core-midi",
+  "version": "0.1.0",
+  "description": "Minimal native iOS CoreMIDI and Bluetooth MIDI (CABTMIDICentralViewController) Capacitor plugin for PianoSightRead",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist/",
+    "ios/",
+    "CapacitorCoreMidi.podspec",
+    "Package.swift"
+  ],
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=6.0.0"
+  },
+  "license": "MIT"
+}
