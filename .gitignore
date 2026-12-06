@@ -1,0 +1,36 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Python (pipeline/)
+pipeline/.venv/
+pipeline/output/*.db
+pipeline/data/raw/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Rust (engine/)
+engine/target/
+engine/pkg/
+
+# Frontend (frontend/)
+frontend/node_modules/
+frontend/dist/
+frontend/src/wasm-pkg/
+frontend/.features-gen/
+frontend/playwright-report/
+frontend/test-results/
+*.local
+
+# Capacitor / iOS
+ios/App/Pods/
+ios/App/build/
+ios/App/DerivedData/
+*.ipa
+*.xcarchive
