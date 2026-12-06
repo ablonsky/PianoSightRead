@@ -49,11 +49,17 @@ def _merge_two_voices_to_part(
 
         v1 = stream.Voice(id="1")
         for el in m_up.notesAndRests:
-            v1.insert(el.offset, copy.deepcopy(el))
+            cloned = copy.deepcopy(el)
+            if isinstance(cloned, (note.Note, chord.Chord)):
+                cloned.stemDirection = "up"
+            v1.insert(el.offset, cloned)
 
         v2 = stream.Voice(id="2")
         for el in m_low.notesAndRests:
-            v2.insert(el.offset, copy.deepcopy(el))
+            cloned = copy.deepcopy(el)
+            if isinstance(cloned, (note.Note, chord.Chord)):
+                cloned.stemDirection = "down"
+            v2.insert(el.offset, cloned)
 
         m_new.insert(0, v1)
         m_new.insert(0, v2)

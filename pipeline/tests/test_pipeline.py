@@ -23,6 +23,18 @@ def test_normalizes_four_part_bach_chorale_to_grand_staff() -> None:
     assert len(list(grand.parts)) == 2
 
 
+def test_merged_chorale_enforces_non_colliding_voice_stem_directions() -> None:
+    raw = corpus.parse("bach/bwv269.mxl")
+    grand = normalize_to_grand_staff(raw)
+    lh = list(grand.parts)[1]
+    # Measure 4 (index 3, original m3 with C4 Tenor paired with C3 Bass)
+    m4 = list(lh.getElementsByClass("Measure"))[3]
+    voices = list(m4.voices)
+    assert len(voices) == 2
+    assert all(n.stemDirection == "up" for n in voices[0].notes)
+    assert all(n.stemDirection == "down" for n in voices[1].notes)
+
+
 def test_sliced_excerpt_has_explicit_bar1_context_and_clean_ties() -> None:
     raw = corpus.parse("bach/bwv846.mxl")
     grand = normalize_to_grand_staff(raw)
