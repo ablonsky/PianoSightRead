@@ -29,6 +29,7 @@ frontend/test-results/
 *.local
 
 # Capacitor / iOS
+frontend/ios/
 ios/App/Pods/
 ios/App/build/
 ios/App/DerivedData/

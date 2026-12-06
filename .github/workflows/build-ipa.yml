@@ -1,0 +1,116 @@
+name: Build iPad IPA (Unsigned for Sideloading)
+
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Optional artifact suffix (defaults to package version)
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-ipa:
+    name: Build iPadOS .ipa (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine -> target
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Build Rust WASM core engine
+        run: wasm-pack build engine --target web --out-dir ../frontend/src/wasm-pkg
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build production web bundle
+        working-directory: frontend
+        run: pnpm build
+
+      - name: Generate and sync Capacitor iOS project
+        working-directory: frontend
+        run: |
+          pnpm exec cap add ios
+          pnpm exec cap sync ios
+
+      - name: Configure iPad Info.plist (Bluetooth MIDI & Files backup)
+        working-directory: frontend/ios/App/App
+        run: |
+          VERSION=$(node -p "require('../../../package.json').version")
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :NSBluetoothAlwaysUsageDescription 'PianoSightRead uses Bluetooth to connect to your Bluetooth MIDI digital piano.'" Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'PianoSightRead uses Bluetooth to connect to your Bluetooth MIDI digital piano.'" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :NSBluetoothPeripheralUsageDescription 'PianoSightRead uses Bluetooth to connect to your Bluetooth MIDI digital piano.'" Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :NSBluetoothPeripheralUsageDescription string 'PianoSightRead uses Bluetooth to connect to your Bluetooth MIDI digital piano.'" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" Info.plist
+
+      - name: Build unsigned Release .app with xcodebuild
+        working-directory: frontend/ios/App
+        run: |
+          if [ -d "App.xcworkspace" ]; then
+            BUILD_TARGET="-workspace App.xcworkspace"
+          else
+            BUILD_TARGET="-project App.xcodeproj"
+          fi
+          xcodebuild \
+            $BUILD_TARGET \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package sideloadable .ipa
+        id: package
+        working-directory: frontend/ios/App
+        run: |
+          VERSION=$(node -p "require('../../package.json').version")
+          LABEL="${{ github.event.inputs.label }}"
+          SUFFIX="${LABEL:-v${VERSION}}"
+          IPA_NAME="PianoSightRead-${SUFFIX}.ipa"
+
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/App.app build/Payload/
+          (cd build && zip -qry "../${IPA_NAME}" Payload)
+
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=frontend/ios/App/${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          ls -lh "${IPA_NAME}"
+
+      - name: Upload sideloadable .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.ipa_name }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          retention-days: 30

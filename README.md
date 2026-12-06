@@ -51,12 +51,13 @@ flowchart LR
 | [docs/FRONTEND.md](docs/FRONTEND.md) | React + TypeScript UI architecture, OSMD engraving & note coloring, platform adapters (iPad vs. Windows), and Web Audio count-in |
 | [docs/MUSIC_PIPELINE.md](docs/MUSIC_PIPELINE.md) | Python offline ETL pipeline: public-domain datasets, `music21` cleaning, phrase-aware excerpt slicing, and calibrated difficulty scoring |
 | [docs/STRATEGY_AND_PRACTICES.md](docs/STRATEGY_AND_PRACTICES.md) | Milestone roadmap, testing pyramid, GitHub Actions CI/CD, sideloading workflow, and AI/vibe-coding guardrails |
+| [docs/IPAD_SIDELOADING.md](docs/IPAD_SIDELOADING.md) | Step-by-step guide to trigger the free macOS `.ipa` workflow and sideload onto iPad via SideStore/AltStore |
 
 ---
 
 ## Current Project Status
 
-**Milestone 2 Complete:** Full offline sight-reading loop running locally on Windows—pure Rust WASM Core Engine (MIDI decoder, Tempo-Guided forgiving evaluator, unrated Wait Mode, Glicko-2 rating + skill EMA tracking, adaptive unseen selector), `corpus_dev.db` + persistent `user.db` (`sql.js`), Web Audio 1-bar count-in metronome (continuous click toggle), post-play/live OSMD note coloring, background preloading on Review, Progress/Settings modals, and Web MIDI + Mock Piano Simulator. Ready for **Milestone 3** (Capacitor iPad shell + CoreMIDI/BLE MIDI plugin + free GitHub Actions macOS `.ipa` builds).
+**Milestone 3 Complete:** Native iPad Capacitor 9 shell wired up! Includes our custom Swift `CoreMidiPlugin` (`ios-plugin/capacitor-core-midi/` using Apple's `CoreMIDI`, `CABTMIDICentralViewController` BLE MIDI picker, and screen keep-awake), native iOS `Documents/user.db` persistence via `@capacitor/filesystem`, and a free GitHub Actions `macos-latest` workflow (`.github/workflows/build-ipa.yml`) producing sideload-ready `.ipa` artifacts for SideStore/AltStore. Ready to test on your iPad and move into **Milestone 4** (full curated Grade 1–8 corpus & dashboard polish)!
 
 ### Quickstart on Windows (PowerShell)
 
