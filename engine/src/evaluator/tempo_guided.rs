@@ -169,8 +169,30 @@ impl TempoGuidedEvaluator {
             self.advance_step_to_beat(beat);
         }
 
-        let end_ms =
-            self.expected_ms(self.score.total_duration_beats) + self.rolling_drift_ms + max_win;
+        let last_onset_beats = self
+            .score
+            .chords
+            .last()
+            .map(|c| c.onset_beats)
+            .unwrap_or(0.0);
+        let final_chord_matched = self
+            .score
+            .chords
+            .last()
+            .map(|c| c.note_indices.iter().all(|&i| self.online_matched[i]))
+            .unwrap_or(false);
+
+        let end_ms = if final_chord_matched {
+            let last_strike_ms = self
+                .played
+                .last()
+                .map(|p| p.timestamp_ms)
+                .unwrap_or_else(|| self.expected_ms(last_onset_beats));
+            last_strike_ms + (0.65 * self.ms_per_beat).min(550.0)
+        } else {
+            let cap_end_beats = self.score.total_duration_beats.min(last_onset_beats + 2.0);
+            self.expected_ms(cap_end_beats) + self.rolling_drift_ms.max(0.0) + max_win
+        };
 
         LiveFeedbackDelta {
             newly_graded,
