@@ -188,7 +188,6 @@ def main(argv: list[str] | None = None) -> int:
                 "web",
                 "--out-dir",
                 "../frontend/src/wasm-pkg",
-                "--no-opt",
             ]
         )
         run(["uv", "run", "--directory", "pipeline", "ruff", "check", "."])

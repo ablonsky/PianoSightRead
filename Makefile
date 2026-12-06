@@ -31,7 +31,7 @@ help:
 # --- Development & Build ---
 
 wasm:
-	wasm-pack build engine --target web --out-dir ../frontend/src/wasm-pkg --no-opt
+	wasm-pack build engine --target web --out-dir ../frontend/src/wasm-pkg
 
 corpus-dev:
 	uv run --directory pipeline sightread-pipeline build-dev --output ../frontend/public/corpus_dev.db
