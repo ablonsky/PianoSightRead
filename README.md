@@ -60,18 +60,38 @@ flowchart LR
 
 ### Quickstart on Windows (PowerShell)
 
+First-time dependency setup (after installing Python/`uv`, Node/`pnpm`, Rust/`wasm-pack`, and optionally GNU Make via `winget install -e --id ezwinports.make`):
+
 ```powershell
-# 1. Rust Core Engine tests + WASM build
-cargo test --manifest-path engine/Cargo.toml
-wasm-pack build engine --target web --out-dir ../frontend/src/wasm-pkg --no-opt
-
-# 2. Python Offline Pipeline (isolated uv venv)
 uv sync --directory pipeline
-uv run --directory pipeline pytest
-
-# 3. Frontend dev server & tests
 pnpm --dir frontend install
-pnpm --dir frontend test          # Vitest unit tests (against real Rust WASM)
-pnpm --dir frontend test:bdd      # Cucumber / Playwright browser behavior tests
-pnpm --dir frontend dev           # Open http://localhost:5173
 ```
+
+### Makefile Shortcuts
+
+Run `make help` to see all available commands. Both hyphen (`test-back`) and underscore (`test_back`) forms work:
+
+| Command | What It Does |
+| :--- | :--- |
+| `make dev` | Builds Rust WASM and starts the Vite dev server (`http://localhost:5173`) |
+| `make wasm` | Compiles `engine/` (Rust → WASM + `tsify` types) into `frontend/src/wasm-pkg` |
+| `make build` | Builds Rust WASM + production frontend bundle (`frontend/dist/`) |
+| `make test` | Runs **all** checks and tests (backend, WASM build, pipeline, frontend, behavior) |
+| `make test-back` / `make test_back` | Rust `cargo fmt --check`, `cargo clippy -- -D warnings`, and `cargo test` |
+| `make test-pipeline` / `make test_pipeline` | Python `uv` `ruff check` and `pytest` |
+| `make test-front` / `make test_front` | Frontend `tsc --noEmit` typecheck and Vitest unit tests (against real WASM) |
+| `make test-behavior` / `make test_behavior` | Cucumber / Playwright BDD browser tests (`frontend/features/*.feature`) |
+
+### Cutting SemVer Releases
+
+Versions are kept synchronized across `engine/Cargo.toml`, `pipeline/pyproject.toml`, and `frontend/package.json` using Semantic Versioning (`MAJOR.MINOR.PATCH`, tagged `vX.Y.Z`):
+
+| Command | What It Does |
+| :--- | :--- |
+| `make release-dry` | Preview the next patch release without modifying any files or git state |
+| `make release-patch` | Bump patch (`0.1.0` → `0.1.1`), refresh lockfiles, run full test suite, commit & tag `v0.1.1` |
+| `make release-minor` | Bump minor (`0.1.0` → `0.2.0`), refresh lockfiles, run full test suite, commit & tag `v0.2.0` |
+| `make release-major` | Bump major (`0.1.0` → `1.0.0`), refresh lockfiles, run full test suite, commit & tag `v1.0.0` |
+| `make release VERSION=0.2.0` | Cut an explicit SemVer release (`v0.2.0`) |
+
+Releases never auto-push—inspect the release commit/tag locally, then publish with `git push origin main --follow-tags` (which will also trigger tagged iPad `.ipa` builds once Milestone 3 is wired up).

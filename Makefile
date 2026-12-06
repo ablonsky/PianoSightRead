@@ -1,0 +1,90 @@
+.PHONY: help dev wasm build \
+	test test-back test_back test-pipeline test_pipeline test-front test_front test-behavior test_behavior \
+	release release-patch release_patch release-minor release_minor release-major release_major release-dry
+
+PYTHON ?= python
+
+help:
+	@echo "PianoSightRead Makefile Targets"
+	@echo "-------------------------------"
+	@echo "Development:"
+	@echo "  make dev                  Build WASM and start frontend Vite dev server"
+	@echo "  make wasm                 Compile Rust core engine to frontend/src/wasm-pkg"
+	@echo "  make build                Build Rust WASM + production frontend bundle"
+	@echo ""
+	@echo "Testing:"
+	@echo "  make test                 Run ALL tests (backend, pipeline, frontend, behavior)"
+	@echo "  make test-back            Rust fmt, clippy (-D warnings), and cargo test"
+	@echo "  make test-pipeline        Python uv ruff check and pytest"
+	@echo "  make test-front           Frontend TypeScript typecheck and Vitest unit tests"
+	@echo "  make test-behavior        Cucumber / Playwright BDD browser tests"
+	@echo "  (Underscore aliases also work: test_back, test_pipeline, test_front, test_behavior)"
+	@echo ""
+	@echo "SemVer Releases (tags vX.Y.Z across engine, pipeline, and frontend):"
+	@echo "  make release-patch        Cut a patch release (e.g. 0.1.0 -> 0.1.1)"
+	@echo "  make release-minor        Cut a minor release (e.g. 0.1.0 -> 0.2.0)"
+	@echo "  make release-major        Cut a major release (e.g. 0.1.0 -> 1.0.0)"
+	@echo "  make release VERSION=x.y.z  Cut an explicit SemVer release"
+	@echo "  make release-dry          Preview next patch release without modifying files"
+
+# --- Development & Build ---
+
+wasm:
+	wasm-pack build engine --target web --out-dir ../frontend/src/wasm-pkg --no-opt
+
+dev: wasm
+	pnpm --dir frontend dev
+
+build: wasm
+	pnpm --dir frontend build
+
+# --- Testing ---
+
+test-back:
+	cargo fmt --manifest-path engine/Cargo.toml -- --check
+	cargo clippy --manifest-path engine/Cargo.toml --all-targets -- -D warnings
+	cargo test --manifest-path engine/Cargo.toml
+
+test_back: test-back
+
+test-pipeline:
+	uv run --directory pipeline ruff check .
+	uv run --directory pipeline pytest
+
+test_pipeline: test-pipeline
+
+test-front:
+	pnpm --dir frontend typecheck
+	pnpm --dir frontend test
+
+test_front: test-front
+
+test-behavior:
+	pnpm --dir frontend test:bdd
+
+test_behavior: test-behavior
+
+test: test-back wasm test-pipeline test-front test-behavior
+
+# --- SemVer Releases ---
+
+release-patch:
+	$(PYTHON) scripts/release.py patch
+
+release_patch: release-patch
+
+release-minor:
+	$(PYTHON) scripts/release.py minor
+
+release_minor: release-minor
+
+release-major:
+	$(PYTHON) scripts/release.py major
+
+release_major: release-major
+
+release:
+	$(PYTHON) scripts/release.py $(VERSION)
+
+release-dry:
+	$(PYTHON) scripts/release.py patch --dry-run
