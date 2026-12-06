@@ -209,18 +209,17 @@ export function App() {
 
             {(ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING') && (
               <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid="finish-now-btn"
-                  disabled={ps.phase !== 'PLAYING'}
-                  onClick={() => void ps.finishEarly()}
-                >
-                  Finish & Grade
-                </button>
+                <span className="badge badge-grade" data-testid="playing-status-badge">
+                  {ps.phase === 'COUNT_IN'
+                    ? 'Count-In...'
+                    : ps.activeMode === 'unrated_tempo'
+                      ? 'Playing (Unrated) — auto-grades on finish'
+                      : 'Playing (Rated) — auto-grades on finish'}
+                </span>
                 <button
                   type="button"
                   className="btn btn-secondary"
+                  data-testid="cancel-play-btn"
                   onClick={ps.stopAndReturnToPreview}
                 >
                   Cancel

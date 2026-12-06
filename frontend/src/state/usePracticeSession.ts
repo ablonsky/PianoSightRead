@@ -100,6 +100,7 @@ export function usePracticeSession() {
   const [preloadedNext, setPreloadedNext] = useState<PreloadedExcerpt | null>(null);
 
   const [countInBeat, setCountInBeat] = useState<number>(0);
+  const [activeMode, setActiveMode] = useState<SessionMode>('rated_tempo');
   const [noteGrades, setNoteGrades] = useState<Record<string, NoteGradeColor>>({});
   const [lastResult, setLastResult] = useState<SessionResult | null>(null);
   const [waitProgress, setWaitProgress] = useState<{ step: number; total: number }>({
@@ -415,6 +416,7 @@ export function usePracticeSession() {
       if (!excerpt) return;
 
       stopTimersAndSession();
+      setActiveMode(mode);
       setNoteGrades({});
       setLastResult(null);
       setCountInBeat(1);
@@ -482,6 +484,7 @@ export function usePracticeSession() {
     if (!excerpt) return;
 
     stopTimersAndSession();
+    setActiveMode('unrated_wait');
     setNoteGrades({});
     setLastResult(null);
     setWrongPitchFlash(null);
@@ -593,6 +596,7 @@ export function usePracticeSession() {
 
   const loadNextExcerpt = useCallback(async () => {
     stopTimersAndSession();
+    setActiveMode('unrated_wait');
     setNoteGrades({});
     setLastResult(null);
     setCountInBeat(0);
@@ -681,6 +685,7 @@ export function usePracticeSession() {
 
   return {
     phase,
+    activeMode,
     error,
     engineInfo,
     profile,

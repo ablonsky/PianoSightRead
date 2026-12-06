@@ -139,4 +139,55 @@ describe('End-to-end headless practice flow (Rust WASM + corpus_dev.db + user.db
     expect(secondPick.selected_excerpt_id).not.toBe(detail!.excerptId);
     expect(secondPick.used_fallback_seen).toBe(false);
   });
+
+  it('auto-completes unrated_tempo via tick(), grades notes, and leaves Glicko-2 rating unchanged', async () => {
+    const summaries = await corpus.listExcerpts();
+    const detail = await corpus.getExcerpt(summaries[0].excerptId);
+    expect(detail).not.toBeNull();
+
+    const profileBefore = await userRepo.getProfile();
+    const session = createPracticeSession(
+      {
+        excerpt_id: detail!.excerptId,
+        difficulty_rating: detail!.difficultyRating,
+        suggested_bpm: detail!.suggestedBpm,
+        skill_tags: detail!.skillTags,
+        notes: detail!.scoreEvents,
+      },
+      {
+        mode: 'unrated_tempo',
+        bpm: detail!.suggestedBpm,
+        live_coloring: false,
+        continuous_metronome: false,
+      },
+    );
+
+    const midiEvents = buildSimulatedPerformance(
+      detail!.scoreEvents,
+      detail!.suggestedBpm,
+      'good',
+    );
+    for (const ev of midiEvents) {
+      session.pushMidi(ev);
+    }
+
+    // Advance clock past excerpt duration -> tick() automatically signals completion
+    const lastEndBeats = Math.max(
+      ...detail!.scoreEvents.map((n) => n.onset_beats + n.duration_beats),
+    );
+    const msPerBeat = 60_000 / detail!.suggestedBpm;
+    const midTick = session.tick(msPerBeat);
+    expect(midTick.completed).toBe(false);
+
+    const endTick = session.tick((lastEndBeats + 1.5) * msPerBeat);
+    expect(endTick.completed).toBe(true);
+
+    const result = session.finish(profileBefore, []);
+    session.free();
+
+    expect(result.mode).toBe('unrated_tempo');
+    expect(result.composite_score).toBeGreaterThan(0.75);
+    expect(result.rating_after).toBe(profileBefore.rating);
+    expect(result.updated_profile.attempts_count).toBe(profileBefore.attempts_count);
+  });
 });
