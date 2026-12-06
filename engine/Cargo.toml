@@ -3,6 +3,7 @@ name = "sightread-engine"
 version = "0.1.0"
 edition = "2021"
 description = "Pure Rust (WASM) core engine for PianoSightRead"
+repository = "https://github.com/ablonsky/PianoSightRead"
 license = "MIT"
 
 [lib]
