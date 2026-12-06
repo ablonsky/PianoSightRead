@@ -13,14 +13,17 @@
     "test:bdd": "bddgen && playwright test"
   },
   "dependencies": {
+    "opensheetmusicdisplay": "^3.0.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^4.3.4",
     "playwright-bdd": "^9.2.1",
     "typescript": "^5.7.3",

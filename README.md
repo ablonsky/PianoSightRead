@@ -56,7 +56,7 @@ flowchart LR
 
 ## Current Project Status
 
-**Milestone 0 Complete:** Repo skeleton, `pipeline/` (`uv` + `music21`), `engine/` (Rust → WASM + `tsify`), `frontend/` (React + Vite + Vitest + Cucumber/Playwright BDD), and `.github/workflows/ci.yml` are all wired up and verified.
+**Milestone 1 Complete:** Offline Python `pipeline/` generates `corpus_dev.db` (real public-domain works spanning Grades 1–8), `frontend/` loads `.mxl` excerpts locally via `sql.js` WASM SQLite, renders grand-staff notation with **OpenSheetMusicDisplay (OSMD)**, and applies deterministic green/amber/red notehead coloring—verified across `cargo test`, `pytest`, `vitest`, and Cucumber/Playwright BDD tests.
 
 ### Quickstart on Windows (PowerShell)
 
@@ -75,6 +75,7 @@ Run `make help` to see all available commands. Both hyphen (`test-back`) and und
 | :--- | :--- |
 | `make dev` | Builds Rust WASM and starts the Vite dev server (`http://localhost:5173`) |
 | `make wasm` | Compiles `engine/` (Rust → WASM + `tsify` types) into `frontend/src/wasm-pkg` |
+| `make corpus-dev` | Generates the starter offline `frontend/public/corpus_dev.db` via Python (`music21`) |
 | `make build` | Builds Rust WASM + production frontend bundle (`frontend/dist/`) |
 | `make test` | Runs **all** checks and tests (backend, WASM build, pipeline, frontend, behavior) |
 | `make test-back` / `make test_back` | Rust `cargo fmt --check`, `cargo clippy -- -D warnings`, and `cargo test` |

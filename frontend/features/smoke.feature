@@ -1,14 +1,22 @@
-Feature: Rust WASM engine integration
-  As a pianist running PianoSightRead
-  I want the frontend to communicate with the local Rust WASM core engine
-  So that sight-reading logic runs offline with zero external services
+Feature: Sheet music loading and note coloring
+  As a pianist practicing sight-reading
+  I want the app to load real MusicXML excerpts from the local SQLite database
+  And render grand-staff sheet music with green, amber, and red note feedback
 
-  Scenario: Loading the app initializes the Rust WASM engine
+  Scenario: Opening the app loads the Rust WASM engine and renders real sheet music
     Given I open the PianoSightRead app
     Then the engine status badge shows "sightread-engine"
-    And the displayed grade band is "Grade 3"
+    And the sheet music container renders an SVG score
+    And rendered SVG notes are mapped to canonical score events
 
-  Scenario: Adjusting the rating updates the displayed grade band via Rust WASM
+  Scenario: Simulating grading colors rendered noteheads and reset clears them
     Given I open the PianoSightRead app
-    When I set the rating slider to 1800
-    Then the displayed grade band is "Grade 7"
+    When I click the Simulate Grading button
+    Then rendered noteheads include "correct", "timing_off", and "missed" grades
+    When I click the Reset Colors button
+    Then no rendered noteheads have active error grades
+
+  Scenario: Switching to the next excerpt loads a different piece
+    Given I open the PianoSightRead app
+    When I click the Next Excerpt button
+    Then the displayed excerpt title changes and renders an SVG score

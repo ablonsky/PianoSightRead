@@ -7,4 +7,16 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
+  build: {
+    // OpenSheetMusicDisplay is a self-contained ~1.5 MB engraving engine
+    chunkSizeWarningLimit: 1800,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          osmd: ['opensheetmusicdisplay'],
+          sqlite: ['sql.js'],
+        },
+      },
+    },
+  },
 });
