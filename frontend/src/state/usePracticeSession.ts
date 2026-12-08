@@ -703,13 +703,28 @@ export function usePracticeSession() {
   const connectMidi = useCallback(async (): Promise<string> => {
     if (isNativeIos()) {
       const nativeMidi = nativeMidiRef.current;
-      if (!nativeMidi) return 'CoreMIDI plugin unavailable';
+      if (!nativeMidi) return 'MIDI service unavailable';
       try {
-        const found = await nativeMidi.openBluetoothMidiPicker();
-        setMidiDevices(found);
-        return found.length > 0
-          ? `Connected: ${found.map((d) => d.name).join(', ')}`
-          : 'Bluetooth MIDI picker opened — select your digital piano to connect';
+        // First check standard CoreMIDI sources (USB / already-active BLE)
+        const diag = await nativeMidi.refreshDiagnostics();
+        setMidiDiagnostics(diag);
+        setMidiLogs(diag.logs);
+        const onlineCore = diag.sources.filter((s) => !s.offline);
+        if (onlineCore.length > 0) {
+          setMidiDevices(nativeMidi.getDevices());
+          return `Connected: ${onlineCore.map((d) => d.name).join(', ')}`;
+        }
+
+        // Fall back seamlessly to standard BLE-MIDI 1.0 discovery (catches OS-connected & advertising pianos)
+        const scanRes = await nativeMidi.scanBleMidi();
+        setBlePeripherals(scanRes.peripherals);
+        if (scanRes.peripherals.length === 1) {
+          await nativeMidi.connectBlePeripheral(scanRes.peripherals[0].id);
+          return `Connecting to ${scanRes.peripherals[0].name}...`;
+        }
+        return scanRes.peripherals.length > 1
+          ? `Found ${scanRes.peripherals.length} pianos — tap Connect below.`
+          : 'Searching for Bluetooth MIDI pianos nearby...';
       } catch (err: unknown) {
         return err instanceof Error ? err.message : String(err);
       }
@@ -726,6 +741,21 @@ export function usePracticeSession() {
       return found.length > 0
         ? `Connected: ${found.map((d) => d.name).join(', ')}`
         : 'Web MIDI active — no hardware MIDI keyboard detected yet';
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
+  const openAppleMidiPicker = useCallback(async (): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return 'Apple Bluetooth MIDI picker is only available on iPadOS.';
+    }
+    try {
+      const found = await nativeMidiRef.current.openBluetoothMidiPicker();
+      setMidiDevices(found);
+      return found.length > 0
+        ? `Connected: ${found.map((d) => d.name).join(', ')}`
+        : 'Apple Bluetooth MIDI picker opened.';
     } catch (err: unknown) {
       return err instanceof Error ? err.message : String(err);
     }
@@ -819,6 +849,7 @@ export function usePracticeSession() {
     updateSettings,
     resetCalibration,
     connectMidi,
+    openAppleMidiPicker,
     refreshMidiDiagnostics,
     scanBleMidi,
     connectBlePeripheral,

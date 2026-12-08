@@ -13,6 +13,7 @@ export interface SettingsModalProps {
   lastPlayedNote: string | null;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onConnectMidi: () => Promise<string>;
+  onOpenApplePicker: () => Promise<string>;
   onRefreshDiagnostics: () => Promise<string>;
   onScanBleMidi: () => Promise<string>;
   onConnectBlePeripheral: (id: string) => Promise<string>;
@@ -29,6 +30,7 @@ export function SettingsModal({
   lastPlayedNote,
   onUpdateSettings,
   onConnectMidi,
+  onOpenApplePicker,
   onRefreshDiagnostics,
   onScanBleMidi,
   onConnectBlePeripheral,
@@ -42,6 +44,11 @@ export function SettingsModal({
 
   async function handleConnectMidi() {
     const msg = await onConnectMidi();
+    setMidiMessage(msg);
+  }
+
+  async function handleOpenApplePicker() {
+    const msg = await onOpenApplePicker();
     setMidiMessage(msg);
   }
 
@@ -85,6 +92,8 @@ export function SettingsModal({
       setCopyStatus('Copy failed');
     }
   }
+
+  const hardwareDevices = midiDevices.filter((d) => d.source !== 'mock');
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" data-testid="settings-modal">
@@ -158,35 +167,84 @@ export function SettingsModal({
           <h3>MIDI Piano Connection</h3>
           <div className="midi-row">
             <button type="button" className="btn btn-primary" onClick={handleConnectMidi}>
-              {nativeIos ? 'Connect Bluetooth MIDI Piano' : 'Scan / Connect Web MIDI Piano'}
+              {nativeIos ? 'Find Bluetooth Piano' : 'Scan / Connect Web MIDI Piano'}
             </button>
-            {nativeIos && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleRefreshDiagnostics}
-              >
-                Refresh CoreMIDI
-              </button>
-            )}
             {lastPlayedNote && <span className="badge">Last Key: {lastPlayedNote}</span>}
           </div>
           {midiMessage && <p className="muted-copy">{midiMessage}</p>}
           <p className="muted-copy">
-            Connected MIDI devices: {midiDevices.map((d) => d.name).join(', ') || 'None'}
+            Connected piano:{' '}
+            <strong>
+              {hardwareDevices.length > 0
+                ? hardwareDevices.map((d) => d.name).join(', ')
+                : nativeIos
+                  ? 'Not connected'
+                  : midiDevices.map((d) => d.name).join(', ') || 'None'}
+            </strong>
           </p>
 
+          {nativeIos && blePeripherals.length > 0 && (
+            <ul className="diag-ble-list">
+              {blePeripherals.map((p) => {
+                const isConnected = p.state === 'connected';
+                return (
+                  <li key={p.id} className="diag-ble-item">
+                    <span>
+                      <strong>{p.name}</strong>
+                      {isConnected ? ' · Connected' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className={`btn btn-compact ${isConnected ? 'btn-secondary' : 'btn-primary'}`}
+                      onClick={() => void handleConnectBle(p.id)}
+                    >
+                      {isConnected ? 'Reconnect' : 'Connect'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
           {nativeIos && (
+            <label className="toggle-row debug-toggle-row">
+              <input
+                type="checkbox"
+                data-testid="toggle-midi-debug"
+                checked={settings.showMidiDebug}
+                onChange={(e) => onUpdateSettings({ showMidiDebug: e.target.checked })}
+              />
+              <span>
+                <strong>Show MIDI Debug Tools</strong> — Diagnostics log &amp; Apple legacy picker
+              </span>
+            </label>
+          )}
+
+          {nativeIos && settings.showMidiDebug && (
             <div className="diag-panel" data-testid="midi-diagnostics-panel">
               <div className="diag-header">
-                <strong>BLE / CoreMIDI Diagnostics</strong>
+                <strong>MIDI Debug &amp; Diagnostics</strong>
                 <div className="diag-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-compact"
+                    onClick={handleOpenApplePicker}
+                  >
+                    Apple Picker
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-compact"
+                    onClick={handleRefreshDiagnostics}
+                  >
+                    Refresh
+                  </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-compact"
                     onClick={handleScanBle}
                   >
-                    Scan BLE MIDI
+                    Rescan BLE
                   </button>
                   <button
                     type="button"
@@ -200,7 +258,7 @@ export function SettingsModal({
 
               {midiDiagnostics && (
                 <div className="diag-summary">
-                  BT: <code>{midiDiagnostics.bluetoothState}</code> · CoreMIDI Sources:{' '}
+                  BT: <code>{midiDiagnostics.bluetoothState}</code> · Sources:{' '}
                   <code>{midiDiagnostics.sourceCount}</code> · Devices:{' '}
                   <code>{midiDiagnostics.deviceCount}</code> · ActivateBT:{' '}
                   <code>{midiDiagnostics.activateDriverStatus}</code>
@@ -217,31 +275,10 @@ export function SettingsModal({
                 </div>
               )}
 
-              {blePeripherals.length > 0 && (
-                <ul className="diag-ble-list">
-                  {blePeripherals.map((p) => (
-                    <li key={p.id} className="diag-ble-item">
-                      <span>
-                        <strong>{p.name}</strong> ({p.state}
-                        {p.alreadyConnected ? ', OS-connected' : ''}
-                        {p.rssi !== 0 ? `, RSSI ${p.rssi}` : ''})
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-compact"
-                        onClick={() => void handleConnectBle(p.id)}
-                      >
-                        Direct Connect
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
               <pre className="diag-log">
                 {midiLogs.length > 0
                   ? midiLogs.join('\n')
-                  : 'Tap "Refresh CoreMIDI" or "Scan BLE MIDI" to inspect device handshake details.'}
+                  : 'Tap Refresh or Rescan BLE to inspect handshake logs.'}
               </pre>
             </div>
           )}

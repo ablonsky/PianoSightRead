@@ -65,6 +65,7 @@ export function App() {
   }, [ps.activeExcerpt, mappedNoteIds]);
 
   const isBusyPlaying = ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING';
+  const connectedPiano = ps.midiDevices.find((d) => d.source !== 'mock') ?? null;
 
   return (
     <div className="app-layout">
@@ -88,6 +89,15 @@ export function App() {
         </div>
 
         <div className="top-bar-right">
+          <button
+            type="button"
+            className={`pill pill-button ${connectedPiano ? 'pill-connected' : 'pill-disconnected'}`}
+            data-testid="piano-status-pill"
+            onClick={() => setShowSettings(true)}
+          >
+            {connectedPiano ? `● ${connectedPiano.name}` : '○ Connect Piano'}
+          </button>
+
           <span className="pill" data-testid="engine-status">
             {ps.error
               ? `Error: ${ps.error}`
@@ -297,6 +307,7 @@ export function App() {
           lastPlayedNote={ps.lastPlayedNote}
           onUpdateSettings={(patch) => void ps.updateSettings(patch)}
           onConnectMidi={ps.connectMidi}
+          onOpenApplePicker={ps.openAppleMidiPicker}
           onRefreshDiagnostics={ps.refreshMidiDiagnostics}
           onScanBleMidi={ps.scanBleMidi}
           onConnectBlePeripheral={ps.connectBlePeripheral}

@@ -57,6 +57,7 @@ export interface UserSettings {
   continuousMetronome: boolean;
   targetWeaknesses: boolean;
   metronomeVolume: number;
+  showMidiDebug: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -64,6 +65,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   continuousMetronome: false,
   targetWeaknesses: false,
   metronomeVolume: 0.7,
+  showMidiDebug: false,
 };
 
 export interface AttemptRecord {
@@ -245,6 +247,10 @@ class WebSqlUserRepo implements UserRepo {
         raw.metronomeVolume !== undefined
           ? Number(raw.metronomeVolume)
           : DEFAULT_SETTINGS.metronomeVolume,
+      showMidiDebug:
+        raw.showMidiDebug !== undefined
+          ? raw.showMidiDebug === 'true'
+          : DEFAULT_SETTINGS.showMidiDebug,
     };
   }
 
@@ -254,6 +260,7 @@ class WebSqlUserRepo implements UserRepo {
       ['continuousMetronome', String(settings.continuousMetronome)],
       ['targetWeaknesses', String(settings.targetWeaknesses)],
       ['metronomeVolume', String(settings.metronomeVolume)],
+      ['showMidiDebug', String(settings.showMidiDebug)],
     ];
     for (const [k, v] of pairs) {
       this.db.run(

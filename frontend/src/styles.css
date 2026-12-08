@@ -76,6 +76,23 @@ body {
   color: #1d4ed8;
 }
 
+.pill-button {
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.pill-connected {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #bbf7d0;
+}
+
+.pill-disconnected {
+  background: #f3f0e7;
+  color: #5c594f;
+  border-color: #d5d0c3;
+}
+
 .excerpt-select {
   min-width: 260px;
   max-width: 380px;
@@ -638,6 +655,11 @@ body {
   margin: 0.4rem 0 0;
   font-size: 0.84rem;
   color: #6b675c;
+}
+
+.debug-toggle-row {
+  margin-top: 0.75rem;
+  margin-bottom: 0;
 }
 
 .diag-panel {
