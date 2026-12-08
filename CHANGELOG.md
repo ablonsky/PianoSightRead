@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Core Engine (Rust / WASM)
+- let final measure play out completely before auto-finishing (`cbf6d2a`)
+
+### Frontend & Practice UI
+- add Home screen, fix iPad scrolling/measure layout/metronome, and show piece provenance (`cf08e5a`)
+
+### Music Pipeline (Python)
+- replace synthetic studies with real human Grade 1-2 folk songs and Mozart/Bach works (`1109e90`)
+
 ## [0.1.3] - 2026-12-08
 
 ### Frontend & Practice UI
