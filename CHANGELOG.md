@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-08
+
+### Frontend & Practice UI
+- add Clear Log button to MIDI debug panel (`994a5c8`)
+
+### iPad Native / CoreMIDI
+- add clearLogs plugin method to reset MIDI diagnostic buffer (`2d46ccb`)
+
 ## [0.1.2] - 2026-12-08
 
 ### Frontend & Practice UI
