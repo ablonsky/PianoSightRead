@@ -1,11 +1,11 @@
-"""Offline dev corpus builder using public-domain music21.corpus works + graded starter studies."""
+"""Offline dev corpus builder using 100% real human-composed public-domain music21.corpus works."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
 
-from music21 import clef, corpus, instrument, key, layout, meter, note, stream
+from music21 import corpus, stream
 
 from sightread_pipeline.analyzer import analyze_excerpt
 from sightread_pipeline.clean import normalize_to_grand_staff
@@ -26,14 +26,101 @@ class CuratedSource:
     max_excerpts: int = 3
 
 
+@dataclass(frozen=True)
+class CuratedOpusEntry:
+    work_id: str
+    opus_path: str
+    entry_index: int
+    title: str
+    composer: str
+    era: str
+    source: str
+    max_excerpts: int = 1
+
+
+# Real traditional folk songs & lullabies from the Essen Folksong Collection (Helmut Schaffrath / CCARH).
+# These provide genuine human-composed Prep / Grade 1-2 sight-reading melodies with zero synthetic notes.
+DEV_FOLK_SOURCES: list[CuratedOpusEntry] = [
+    CuratedOpusEntry(
+        work_id="essen_kinder_193",
+        opus_path="essenFolksong/kinder0.abc",
+        entry_index=193,
+        title="Blinde Kuh, soll dir's gelingen",
+        composer="Traditional German Folk Song",
+        era="Folk / Traditional",
+        source="Essen Folksong Collection (CCARH / music21)",
+        max_excerpts=1,
+    ),
+    CuratedOpusEntry(
+        work_id="essen_kinder_211",
+        opus_path="essenFolksong/kinder0.abc",
+        entry_index=211,
+        title="Eins, zwei, drei, vier, fünf, sechs, sieben",
+        composer="Traditional German Folk Song",
+        era="Folk / Traditional",
+        source="Essen Folksong Collection (CCARH / music21)",
+        max_excerpts=1,
+    ),
+    CuratedOpusEntry(
+        work_id="essen_kinder_153",
+        opus_path="essenFolksong/kinder0.abc",
+        entry_index=153,
+        title="Jetz woll mer",
+        composer="Traditional German Folk Song",
+        era="Folk / Traditional",
+        source="Essen Folksong Collection (CCARH / music21)",
+        max_excerpts=1,
+    ),
+    CuratedOpusEntry(
+        work_id="essen_kinder_119",
+        opus_path="essenFolksong/kinder0.abc",
+        entry_index=119,
+        title="Wir fahren auf die See",
+        composer="Traditional German Folk Song",
+        era="Folk / Traditional",
+        source="Essen Folksong Collection (CCARH / music21)",
+        max_excerpts=2,
+    ),
+    CuratedOpusEntry(
+        work_id="essen_kinder_24",
+        opus_path="essenFolksong/kinder0.abc",
+        entry_index=24,
+        title="Schlaf, Kindchen, schlaf",
+        composer="Traditional German Lullaby",
+        era="Folk / Traditional",
+        source="Essen Folksong Collection (CCARH / music21)",
+        max_excerpts=1,
+    ),
+    CuratedOpusEntry(
+        work_id="essen_kinder_140",
+        opus_path="essenFolksong/kinder0.abc",
+        entry_index=140,
+        title="Adam hatte sieben Söhne",
+        composer="Traditional German Folk Song",
+        era="Folk / Traditional",
+        source="Essen Folksong Collection (CCARH / music21)",
+        max_excerpts=1,
+    ),
+]
+
+
 DEV_CORPUS_SOURCES: list[CuratedSource] = [
+    CuratedSource(
+        work_id="m21_bach_bwv248_5",
+        corpus_path="bach/bwv248.5.mxl",
+        title="Christmas Oratorio: Wie soll ich dich empfangen, BWV 248/5",
+        composer="Johann Sebastian Bach",
+        era="Baroque",
+        source="music21 Bach Chorales Corpus (CCARH)",
+        max_excerpts=2,
+    ),
     CuratedSource(
         work_id="m21_bach_bwv846",
         corpus_path="bach/bwv846.mxl",
         title="Prelude in C Major, BWV 846",
         composer="Johann Sebastian Bach",
         era="Baroque",
-        source="music21_corpus",
+        source="music21 Corpus (Well-Tempered Clavier)",
         max_excerpts=3,
     ),
     CuratedSource(
@@ -42,7 +129,7 @@ DEV_CORPUS_SOURCES: list[CuratedSource] = [
         title="Chorale: Christ ist erstanden, BWV 66.6",
         composer="Johann Sebastian Bach",
         era="Baroque",
-        source="music21_corpus",
+        source="music21 Bach Chorales Corpus (CCARH)",
         max_excerpts=2,
     ),
     CuratedSource(
@@ -51,7 +138,7 @@ DEV_CORPUS_SOURCES: list[CuratedSource] = [
         title="Chorale: Aus meines Herzens Grunde, BWV 269",
         composer="Johann Sebastian Bach",
         era="Baroque",
-        source="music21_corpus",
+        source="music21 Bach Chorales Corpus (CCARH)",
         max_excerpts=2,
     ),
     CuratedSource(
@@ -60,7 +147,7 @@ DEV_CORPUS_SOURCES: list[CuratedSource] = [
         title="Chorale: Befiehl du deine Wege, BWV 270",
         composer="Johann Sebastian Bach",
         era="Baroque",
-        source="music21_corpus",
+        source="music21 Bach Chorales Corpus (CCARH)",
         max_excerpts=2,
     ),
     CuratedSource(
@@ -69,7 +156,16 @@ DEV_CORPUS_SOURCES: list[CuratedSource] = [
         title="Chorale: Christus, der ist mein Leben, BWV 281",
         composer="Johann Sebastian Bach",
         era="Baroque",
-        source="music21_corpus",
+        source="music21 Bach Chorales Corpus (CCARH)",
+        max_excerpts=2,
+    ),
+    CuratedSource(
+        work_id="m21_mozart_k545",
+        corpus_path="mozart/k545/movement1_exposition.mxl",
+        title="Piano Sonata No. 16 in C Major, K. 545 (I. Allegro)",
+        composer="Wolfgang Amadeus Mozart",
+        era="Classical",
+        source="music21 Corpus (Mozart)",
         max_excerpts=2,
     ),
     CuratedSource(
@@ -78,7 +174,7 @@ DEV_CORPUS_SOURCES: list[CuratedSource] = [
         title="Mazurka in C-sharp Minor, Op. 6 No. 2",
         composer="Frédéric Chopin",
         era="Romantic",
-        source="kernscores",
+        source="KernScores (CCARH, Stanford)",
         max_excerpts=3,
     ),
     CuratedSource(
@@ -87,135 +183,10 @@ DEV_CORPUS_SOURCES: list[CuratedSource] = [
         title="Maple Leaf Rag",
         composer="Scott Joplin",
         era="Romantic",
-        source="music21_corpus",
+        source="music21 Corpus (Joplin)",
         max_excerpts=3,
     ),
 ]
-
-
-def _build_pedagogical_study(
-    *,
-    key_fifths: int,
-    time_sig: str,
-    rh_bars: list[list[tuple[str, float]]],
-    lh_bars: list[list[tuple[str, float]]],
-) -> stream.Score:
-    """Create a clean 2-staff beginner public-domain study (Grade 1-2 coverage for dev corpus)."""
-    rh = stream.Part(id="RH")
-    lh = stream.Part(id="LH")
-    rh.insert(0, instrument.Piano())
-    lh.insert(0, instrument.Piano())
-
-    for idx, (rh_items, lh_items) in enumerate(zip(rh_bars, lh_bars, strict=True), start=1):
-        m_rh = stream.Measure(number=idx)
-        m_lh = stream.Measure(number=idx)
-        if idx == 1:
-            m_rh.insert(0, clef.TrebleClef())
-            m_lh.insert(0, clef.BassClef())
-            m_rh.insert(0, key.KeySignature(key_fifths))
-            m_lh.insert(0, key.KeySignature(key_fifths))
-            m_rh.insert(0, meter.TimeSignature(time_sig))
-            m_lh.insert(0, meter.TimeSignature(time_sig))
-
-        for pitch_name, qlen in rh_items:
-            el = note.Rest(quarterLength=qlen) if pitch_name == "R" else note.Note(pitch_name, quarterLength=qlen)
-            m_rh.append(el)
-        for pitch_name, qlen in lh_items:
-            el = note.Rest(quarterLength=qlen) if pitch_name == "R" else note.Note(pitch_name, quarterLength=qlen)
-            m_lh.append(el)
-
-        rh.append(m_rh)
-        lh.append(m_lh)
-
-    s = stream.Score()
-    s.insert(0, rh)
-    s.insert(0, lh)
-    s.insert(0, layout.StaffGroup([rh, lh], name="Piano", abbreviation="Pno.", symbol="brace"))
-    return s
-
-
-def _starter_pedagogical_works() -> list[tuple[str, str, str, str, stream.Score]]:
-    """Three clean Grade 1-2 exercises so corpus_dev.db covers early grades alongside classical works."""
-    study_c = _build_pedagogical_study(
-        key_fifths=0,
-        time_sig="4/4",
-        rh_bars=[
-            [("C4", 1), ("D4", 1), ("E4", 1), ("F4", 1)],
-            [("G4", 2), ("E4", 2)],
-            [("F4", 1), ("E4", 1), ("D4", 1), ("C4", 1)],
-            [("D4", 2), ("R", 2)],
-            [("E4", 1), ("F4", 1), ("G4", 1), ("E4", 1)],
-            [("F4", 2), ("D4", 2)],
-            [("E4", 1), ("D4", 1), ("C4", 1), ("D4", 1)],
-            [("C4", 4)],
-        ],
-        lh_bars=[
-            [("C3", 4)],
-            [("C3", 2), ("G2", 2)],
-            [("F2", 2), ("G2", 2)],
-            [("G2", 2), ("R", 2)],
-            [("C3", 2), ("E3", 2)],
-            [("D3", 2), ("G2", 2)],
-            [("C3", 2), ("G2", 2)],
-            [("C3", 4)],
-        ],
-    )
-
-    study_g = _build_pedagogical_study(
-        key_fifths=1,
-        time_sig="3/4",
-        rh_bars=[
-            [("G4", 1), ("A4", 1), ("B4", 1)],
-            [("C5", 2), ("B4", 1)],
-            [("A4", 1), ("B4", 1), ("G4", 1)],
-            [("A4", 3)],
-            [("B4", 1), ("C5", 1), ("D5", 1)],
-            [("C5", 1), ("B4", 1), ("A4", 1)],
-            [("B4", 1), ("A4", 1), ("F#4", 1)],
-            [("G4", 3)],
-        ],
-        lh_bars=[
-            [("G3", 3)],
-            [("A3", 2), ("G3", 1)],
-            [("D3", 2), ("G3", 1)],
-            [("D3", 3)],
-            [("G3", 2), ("B3", 1)],
-            [("C3", 2), ("D3", 1)],
-            [("D3", 2), ("D3", 1)],
-            [("G3", 3)],
-        ],
-    )
-
-    study_f = _build_pedagogical_study(
-        key_fifths=-1,
-        time_sig="4/4",
-        rh_bars=[
-            [("F4", 1), ("G4", 0.5), ("A4", 0.5), ("B-4", 1), ("A4", 1)],
-            [("G4", 1), ("A4", 1), ("F4", 2)],
-            [("A4", 1), ("B-4", 0.5), ("C5", 0.5), ("D5", 1), ("C5", 1)],
-            [("C5", 2), ("R", 2)],
-            [("B-4", 1), ("A4", 0.5), ("G4", 0.5), ("A4", 1), ("F4", 1)],
-            [("G4", 1), ("F4", 1), ("E4", 2)],
-            [("F4", 1), ("A4", 1), ("G4", 1), ("E4", 1)],
-            [("F4", 4)],
-        ],
-        lh_bars=[
-            [("F3", 2), ("C3", 2)],
-            [("C3", 2), ("F3", 2)],
-            [("F3", 2), ("B-2", 2)],
-            [("C3", 2), ("R", 2)],
-            [("B-2", 2), ("F3", 2)],
-            [("C3", 2), ("C3", 2)],
-            [("F3", 2), ("C3", 2)],
-            [("F3", 4)],
-        ],
-    )
-
-    return [
-        ("ped_c_major_1", "Five-Finger Study in C Major", "Public Domain Pedagogy", "Classical", study_c),
-        ("ped_g_major_2", "Minuet Study in G Major", "Public Domain Pedagogy", "Classical", study_g),
-        ("ped_f_major_3", "Lyric Study in F Major", "Public Domain Pedagogy", "Classical", study_f),
-    ]
 
 
 def _process_work(
@@ -284,19 +255,27 @@ def _process_work(
 
 
 def build_dev_corpus(output_path: Path) -> dict[str, object]:
-    """Generate a compact, 100%-offline corpus_dev.db spanning Grades 1-8 for dev & CI."""
+    """Generate a compact, 100%-offline corpus_dev.db of real human-composed works spanning Grades 1-8."""
     works: list[WorkRecord] = []
     excerpts: list[ExcerptRecord] = []
 
-    for work_id, title, composer, era, study_score in _starter_pedagogical_works():
+    opus_cache: dict[str, stream.Opus] = {}
+    for folk in DEV_FOLK_SOURCES:
+        if folk.opus_path not in opus_cache:
+            parsed = corpus.parse(folk.opus_path)
+            if not isinstance(parsed, stream.Opus):
+                raise TypeError(f"Expected stream.Opus for {folk.opus_path}")
+            opus_cache[folk.opus_path] = parsed
+        raw_melody = opus_cache[folk.opus_path].scores[folk.entry_index]
+        grand = normalize_to_grand_staff(raw_melody)
         w, exs = _process_work(
-            work_id=work_id,
-            source="pedagogy_starter",
-            title=title,
-            composer=composer,
-            era=era,
-            grand_staff=study_score,
-            max_excerpts=1,
+            work_id=folk.work_id,
+            source=folk.source,
+            title=folk.title,
+            composer=folk.composer,
+            era=folk.era,
+            grand_staff=grand,
+            max_excerpts=folk.max_excerpts,
         )
         works.append(w)
         excerpts.extend(exs)

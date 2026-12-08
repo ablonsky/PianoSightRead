@@ -13,7 +13,7 @@ from music21 import clef, corpus, key, meter
 from sightread_pipeline.analyzer import analyze_excerpt
 from sightread_pipeline.clean import normalize_to_grand_staff
 from sightread_pipeline.event_extractor import extract_score_events
-from sightread_pipeline.ingest.dev_corpus import _starter_pedagogical_works, build_dev_corpus
+from sightread_pipeline.ingest.dev_corpus import DEV_FOLK_SOURCES, build_dev_corpus
 from sightread_pipeline.slicer import slice_score_into_excerpts
 
 
@@ -57,7 +57,9 @@ def test_sliced_excerpt_has_explicit_bar1_context_and_clean_ties() -> None:
 
 
 def test_difficulty_orders_beginner_study_below_chopin_and_joplin() -> None:
-    beginner = _starter_pedagogical_works()[0][4]
+    folk_entry = DEV_FOLK_SOURCES[0]
+    folk_opus = corpus.parse(folk_entry.opus_path)
+    beginner = normalize_to_grand_staff(folk_opus.scores[folk_entry.entry_index])
     chopin = slice_score_into_excerpts(
         normalize_to_grand_staff(corpus.parse("chopin/mazurka06-2.krn")),
         max_excerpts_per_work=1,
@@ -78,10 +80,12 @@ def test_difficulty_orders_beginner_study_below_chopin_and_joplin() -> None:
 
 
 def test_event_extractor_produces_sorted_deterministic_ids() -> None:
-    beginner = _starter_pedagogical_works()[0][4]
+    folk_entry = DEV_FOLK_SOURCES[0]
+    folk_opus = corpus.parse(folk_entry.opus_path)
+    beginner = normalize_to_grand_staff(folk_opus.scores[folk_entry.entry_index])
     events = extract_score_events(beginner)
     assert len(events) > 20
-    assert events[0].note_id == "m0_s1_b0_p60" or events[0].note_id == "m0_s2_b0_p48"
+    assert events[0].note_id.startswith("m0_s1_b0_p")
     # Verify monotonic onset ordering
     onsets = [e.onset_beats for e in events]
     assert onsets == sorted(onsets)

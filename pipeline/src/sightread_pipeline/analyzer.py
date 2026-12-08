@@ -162,20 +162,26 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
         compound_meter=compound_meter,
     )
 
-    # Calibrated linear difficulty score mapped to Glicko-2 scale [500..2250]
+    # Calibrated linear difficulty score mapped to Glicko-2 scale [480..2250]
+    # Single-hand or alternating-hand excerpts (zero simultaneous two-hand beats) get a gentler floor
+    both_hands_simultaneous = len(shared_onsets) > 0
+    two_hand_bonus = 105.0 if both_hands_simultaneous else 0.0
+    effective_independence = hand_independence if both_hands_simultaneous else 0.0
+
     raw_score = (
-        450.0
+        405.0
+        + two_hand_bonus
         + abs(key_fifths) * 75.0
         + min(accidental_rate, 4.0) * 95.0
         + ledger_rate * 260.0
         + (shortest_rank - 1) * 185.0
         + min(notes_per_beat, 8.0) * 65.0
         + (max_chord_size - 1) * 80.0
-        + hand_independence * 210.0
+        + effective_independence * 210.0
         + leap_rate * 240.0
         + (90.0 if compound_meter else 0.0)
     )
-    difficulty_rating = round(max(500.0, min(2250.0, raw_score)), 1)
+    difficulty_rating = round(max(450.0, min(2250.0, raw_score)), 1)
     grade_band = _rating_to_grade_band(difficulty_rating)
 
     # Skill tags for weakness tracking

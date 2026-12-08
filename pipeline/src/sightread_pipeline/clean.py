@@ -68,10 +68,66 @@ def _merge_two_voices_to_part(
     return merged
 
 
+def _normalize_single_line_to_grand_staff(melody_part: stream.Part) -> tuple[stream.Part, stream.Part]:
+    """Place a single-staff traditional melody on the treble staff with matching bass rests."""
+    rh = stream.Part(id="RH")
+    lh = stream.Part(id="LH")
+    rh.insert(0, instrument.Piano())
+    lh.insert(0, instrument.Piano())
+
+    measures = list(melody_part.getElementsByClass(stream.Measure))
+    first_ks = melody_part.recurse().getElementsByClass("KeySignature").first()
+    first_ts = melody_part.recurse().getElementsByClass(meter.TimeSignature).first()
+    current_bar_qlen = float(first_ts.barDuration.quarterLength) if first_ts is not None else 4.0
+
+    for idx, src_m in enumerate(measures):
+        m_rh = stream.Measure(number=idx + 1)
+        m_lh = stream.Measure(number=idx + 1)
+
+        if idx == 0:
+            m_rh.insert(0, clef.TrebleClef())
+            m_lh.insert(0, clef.BassClef())
+            ks = src_m.keySignature or first_ks
+            if ks is not None:
+                m_rh.insert(0, copy.deepcopy(ks))
+                m_lh.insert(0, copy.deepcopy(ks))
+            ts = src_m.timeSignature or first_ts
+            if ts is not None:
+                m_rh.insert(0, copy.deepcopy(ts))
+                m_lh.insert(0, copy.deepcopy(ts))
+                current_bar_qlen = float(ts.barDuration.quarterLength)
+        else:
+            if src_m.keySignature is not None:
+                m_rh.insert(0, copy.deepcopy(src_m.keySignature))
+                m_lh.insert(0, copy.deepcopy(src_m.keySignature))
+            if src_m.timeSignature is not None:
+                m_rh.insert(0, copy.deepcopy(src_m.timeSignature))
+                m_lh.insert(0, copy.deepcopy(src_m.timeSignature))
+                current_bar_qlen = float(src_m.timeSignature.barDuration.quarterLength)
+
+        for el in src_m.notesAndRests:
+            cloned = copy.deepcopy(el)
+            if isinstance(cloned, (note.Note, chord.Chord)):
+                cloned.lyrics = []
+            m_rh.insert(el.offset, cloned)
+
+        bar_qlen = float(src_m.duration.quarterLength)
+        if bar_qlen <= 0.0:
+            bar_qlen = current_bar_qlen
+        m_lh.insert(0, note.Rest(quarterLength=bar_qlen))
+
+        rh.append(m_rh)
+        lh.append(m_lh)
+
+    return rh, lh
+
+
 def normalize_to_grand_staff(raw_score: stream.Score) -> stream.Score:
-    """Normalize a 2-part piano score or 4-part SATB chorale into a clean 2-staff Piano Score."""
+    """Normalize a 1-staff melody, 2-part piano score, or 4-part SATB chorale into a 2-staff Piano Score."""
     parts = list(raw_score.parts)
-    if len(parts) == 2:
+    if len(parts) == 1:
+        rh, lh = _normalize_single_line_to_grand_staff(parts[0])
+    elif len(parts) == 2:
         rh = copy.deepcopy(parts[0])
         lh = copy.deepcopy(parts[1])
         rh.id = "RH"
@@ -85,7 +141,7 @@ def normalize_to_grand_staff(raw_score: stream.Score) -> stream.Score:
         rh = _merge_two_voices_to_part(parts[0], parts[1], "RH", clef.TrebleClef())
         lh = _merge_two_voices_to_part(parts[2], parts[3], "LH", clef.BassClef())
     else:
-        raise ScoreValidationError(f"Expected 2 piano staves or 4 SATB parts, got {len(parts)}")
+        raise ScoreValidationError(f"Expected 1 melody staff, 2 piano staves, or 4 SATB parts, got {len(parts)}")
 
     rh_measures = list(rh.getElementsByClass(stream.Measure))
     lh_measures = list(lh.getElementsByClass(stream.Measure))
