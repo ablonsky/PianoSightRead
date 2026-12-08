@@ -48,6 +48,16 @@ pub fn decode_midi_bytes(bytes: &[u8], timestamp_ms: f64) -> Result<Ts<DecodeMid
     Ok(DecodeMidiResult { events }.into_ts()?)
 }
 
+/// WASM entrypoint decoding standard BLE-MIDI 1.0 GATT notification payloads.
+#[wasm_bindgen]
+pub fn decode_ble_midi_packet(
+    bytes: &[u8],
+    timestamp_ms: f64,
+) -> Result<Ts<DecodeMidiResult>, JsError> {
+    let events = midi::decode_ble_midi_packet(bytes, timestamp_ms);
+    Ok(DecodeMidiResult { events }.into_ts()?)
+}
+
 /// WASM entrypoint choosing the next unseen sight-reading excerpt.
 #[wasm_bindgen]
 pub fn select_next_excerpt(req: Ts<SelectionRequest>) -> Result<Ts<SelectionDecision>, JsError> {

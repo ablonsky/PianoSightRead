@@ -108,6 +108,78 @@ pub fn decode_midi_bytes(bytes: &[u8], timestamp_ms: f64) -> Vec<MidiInputEvent>
     events
 }
 
+/// Decode a standard MIDI Association / Apple BLE-MIDI 1.0 notification payload
+/// (Characteristic `7772E5DB-3868-4112-A1A9-F2669D106BF3`) into normalized MIDI events.
+///
+/// Packet layout (BLE-MIDI 1.0 spec):
+/// - Byte 0: Header byte (`10xxxxxx`, bit 7 = 1, bit 6 = 0)
+/// - Subsequent bytes: `[timestamp_low (1xxxxxxx)] [status (1xxxxxxx)] data...`
+///   with support for running status across timestamped messages and SysEx skipping.
+pub fn decode_ble_midi_packet(bytes: &[u8], timestamp_ms: f64) -> Vec<MidiInputEvent> {
+    if bytes.len() < 3 || (bytes[0] & 0x80) == 0 {
+        return Vec::new();
+    }
+
+    let mut raw_midi = Vec::with_capacity(bytes.len());
+    let mut i = 1;
+    let mut in_sysex = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+
+        if in_sysex {
+            // In BLE-MIDI, SysEx end (0xF7) is preceded by a timestamp byte (bit 7 = 1)
+            if b & 0x80 != 0 {
+                if i + 1 < bytes.len() && bytes[i + 1] == 0xF7 {
+                    in_sysex = false;
+                    i += 2;
+                    continue;
+                }
+                if b == 0xF7 {
+                    in_sysex = false;
+                }
+            }
+            i += 1;
+            continue;
+        }
+
+        if b & 0x80 != 0 {
+            // Timestamp low byte (1xxxxxxx)
+            i += 1;
+            if i >= bytes.len() {
+                break;
+            }
+            let next = bytes[i];
+            if next == 0xF0 {
+                in_sysex = true;
+                i += 1;
+                continue;
+            }
+            if next >= 0xF8 {
+                // System Real-Time message (single byte)
+                i += 1;
+                continue;
+            }
+            if next & 0x80 != 0 {
+                // New MIDI status byte (0x80..0xF7)
+                raw_midi.push(next);
+                i += 1;
+            }
+            // Otherwise `next` is a running-status data byte; read data bytes below
+            while i < bytes.len() && (bytes[i] & 0x80) == 0 {
+                raw_midi.push(bytes[i]);
+                i += 1;
+            }
+        } else {
+            // Stray data byte (e.g. continuation of a multi-byte message without timestamp)
+            raw_midi.push(b);
+            i += 1;
+        }
+    }
+
+    decode_midi_bytes(&raw_midi, timestamp_ms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +208,33 @@ mod tests {
         assert_eq!(events[1].midi_pitch, 64);
         assert_eq!(events[2].kind, MidiKind::SustainPedal);
         assert_eq!(events[2].velocity, 127);
+    }
+
+    #[test]
+    fn decodes_ble_midi_chord_with_running_status_and_note_off() {
+        // Header 0x80 | ts 0x81 | NoteOn C4(60) vel 80 | ts 0x82 | running E4(64) vel 78 | ts 0x85 | vel=0 NoteOff C4
+        let packet = [0x80, 0x81, 0x90, 60, 80, 0x82, 64, 78, 0x85, 60, 0];
+        let events = decode_ble_midi_packet(&packet, 200.0);
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0].kind, MidiKind::NoteOn);
+        assert_eq!(events[0].midi_pitch, 60);
+        assert_eq!(events[1].kind, MidiKind::NoteOn);
+        assert_eq!(events[1].midi_pitch, 64);
+        assert_eq!(events[2].kind, MidiKind::NoteOff);
+        assert_eq!(events[2].midi_pitch, 60);
+    }
+
+    #[test]
+    fn decodes_ble_midi_packet_skipping_sysex_and_handling_short_packets() {
+        assert!(decode_ble_midi_packet(&[], 0.0).is_empty());
+        assert!(decode_ble_midi_packet(&[0x80, 0x80], 0.0).is_empty());
+
+        // Header | ts | SysEx start 0xF0 0x7E 0x01 | ts | SysEx end 0xF7 | ts | NoteOn G4(67) vel 90
+        let packet = [0x80, 0x80, 0xF0, 0x7E, 0x01, 0x81, 0xF7, 0x82, 0x90, 67, 90];
+        let events = decode_ble_midi_packet(&packet, 300.0);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, MidiKind::NoteOn);
+        assert_eq!(events[0].midi_pitch, 67);
+        assert_eq!(events[0].velocity, 90);
     }
 }
