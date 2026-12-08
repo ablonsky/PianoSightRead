@@ -17,7 +17,8 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         CAPPluginMethod(name: "setKeepAwake", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "refreshDiagnostics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanBleMidi", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "connectBlePeripheral", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "connectBlePeripheral", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearLogs", returnType: CAPPluginReturnPromise)
     ]
 
     private static let bleMidiServiceUUID = CBUUID(string: "03B80E5A-EDE8-4B33-A751-6CE34EC4C700")
@@ -88,6 +89,14 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
 
     @objc func getDevices(_ call: CAPPluginCall) {
         call.resolve(["devices": listSources()])
+    }
+
+    @objc func clearLogs(_ call: CAPPluginCall) {
+        logLock.lock()
+        logs.removeAll()
+        rxBlePacketCount = 0
+        logLock.unlock()
+        call.resolve()
     }
 
     @objc func setKeepAwake(_ call: CAPPluginCall) {

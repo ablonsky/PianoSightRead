@@ -59,6 +59,7 @@ export interface CoreMidiPlugin {
   refreshDiagnostics(): Promise<CoreMidiDiagnostics>;
   scanBleMidi(): Promise<{ bluetoothState: string; peripherals: BleMidiPeripheralInfo[] }>;
   connectBlePeripheral(options: { id: string }): Promise<void>;
+  clearLogs(): Promise<void>;
   addListener(
     eventName: 'midiPacket',
     listenerFunc: (event: CoreMidiPacketEvent) => void,
