@@ -34,7 +34,11 @@ import {
   qwertyCodeToMidi,
   type SimulationProfile,
 } from '../adapters/midi/mockMidi';
-import { NativeCoreMidiTransport } from '../adapters/midi/nativeMidi';
+import {
+  NativeCoreMidiTransport,
+  type BleMidiPeripheralInfo,
+  type CoreMidiDiagnostics,
+} from '../adapters/midi/nativeMidi';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
 import { WebMidiTransport } from '../adapters/midi/webMidi';
 import { isNativeIos, setScreenKeepAwake } from '../adapters/platform';
@@ -113,6 +117,9 @@ export function usePracticeSession() {
   const [wrongPitchFlash, setWrongPitchFlash] = useState<number | null>(null);
 
   const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>([]);
+  const [blePeripherals, setBlePeripherals] = useState<BleMidiPeripheralInfo[]>([]);
+  const [midiDiagnostics, setMidiDiagnostics] = useState<CoreMidiDiagnostics | null>(null);
+  const [midiLogs, setMidiLogs] = useState<string[]>([]);
   const [lastPlayedNote, setLastPlayedNote] = useState<string | null>(null);
   const [activeMockPitch, setActiveMockPitch] = useState<number | null>(null);
   const [qwertyEnabled, setQwertyEnabled] = useState<boolean>(false);
@@ -320,6 +327,12 @@ export function usePracticeSession() {
     const unsubNativeDevices = nativeMidi.onDevicesChanged((devices) => {
       setMidiDevices(devices);
     });
+    const unsubBleDevices = nativeMidi.onBleDevicesChanged((peripherals) => {
+      setBlePeripherals(peripherals);
+    });
+    const unsubMidiLog = nativeMidi.onLog((line) => {
+      setMidiLogs((prev) => [...prev.slice(-79), line]);
+    });
     const unsubWeb = webMidi.onMidi(handleIncomingMidi);
     const unsubMock = mockMidi.onMidi(handleIncomingMockMidi);
 
@@ -386,6 +399,8 @@ export function usePracticeSession() {
       active = false;
       unsubNative();
       unsubNativeDevices();
+      unsubBleDevices();
+      unsubMidiLog();
       unsubWeb();
       unsubMock();
       stopTimersAndSession();
@@ -716,6 +731,47 @@ export function usePracticeSession() {
     }
   }, []);
 
+  const refreshMidiDiagnostics = useCallback(async (): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return 'Native CoreMIDI diagnostics are available on iPadOS.';
+    }
+    try {
+      const diag = await nativeMidiRef.current.refreshDiagnostics();
+      setMidiDiagnostics(diag);
+      setBlePeripherals(diag.blePeripherals);
+      setMidiLogs(diag.logs);
+      setMidiDevices(nativeMidiRef.current.getDevices());
+      return `CoreMIDI sources: ${diag.sourceCount}, devices: ${diag.deviceCount}, BT: ${diag.bluetoothState}`;
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
+  const scanBleMidi = useCallback(async (): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return 'Direct CoreBluetooth BLE MIDI scan is available on iPadOS.';
+    }
+    try {
+      const res = await nativeMidiRef.current.scanBleMidi();
+      setBlePeripherals(res.peripherals);
+      return `Scanning BLE MIDI (BT state: ${res.bluetoothState})...`;
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
+  const connectBlePeripheral = useCallback(async (id: string): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return 'Direct BLE MIDI connect is available on iPadOS.';
+    }
+    try {
+      await nativeMidiRef.current.connectBlePeripheral(id);
+      return 'Connecting via CoreBluetooth BLE-MIDI... see diagnostic log below.';
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
   const triggerMockPitch = useCallback((midiPitch: number) => {
     mockMidiRef.current?.emitNoteOn(midiPitch, 84, performance.now());
   }, []);
@@ -742,6 +798,9 @@ export function usePracticeSession() {
     waitProgress,
     wrongPitchFlash,
     midiDevices,
+    blePeripherals,
+    midiDiagnostics,
+    midiLogs,
     lastPlayedNote,
     activeMockPitch,
     qwertyEnabled,
@@ -760,5 +819,8 @@ export function usePracticeSession() {
     updateSettings,
     resetCalibration,
     connectMidi,
+    refreshMidiDiagnostics,
+    scanBleMidi,
+    connectBlePeripheral,
   };
 }

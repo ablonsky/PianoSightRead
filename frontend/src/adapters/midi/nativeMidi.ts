@@ -1,17 +1,28 @@
 import type { PluginListenerHandle } from '@capacitor/core';
-import { CoreMidi } from 'capacitor-core-midi';
-import { decodeMidiPacket } from '../engine';
+import {
+  CoreMidi,
+  type BleMidiPeripheralInfo,
+  type CoreMidiDiagnostics,
+} from 'capacitor-core-midi';
+import { decodeBleMidiPacket, decodeMidiPacket } from '../engine';
 import { isNativeIos } from '../platform';
 import type { MidiDeviceInfo, MidiEventListener, MidiTransport } from './types';
 
+export type { BleMidiPeripheralInfo, CoreMidiDiagnostics };
+
 /**
  * Native iPadOS CoreMIDI + Bluetooth MIDI transport backed by our Swift CoreMidiPlugin.
+ * Uses Apple's standard CoreMIDI as primary, plus CoreBluetooth diagnostics & standard
+ * MMA BLE-MIDI 1.0 packet decoding fallback.
  */
 export class NativeCoreMidiTransport implements MidiTransport {
   readonly kind = 'core_midi' as const;
   private listeners = new Set<MidiEventListener>();
   private deviceListeners = new Set<(devices: MidiDeviceInfo[]) => void>();
+  private bleDeviceListeners = new Set<(peripherals: BleMidiPeripheralInfo[]) => void>();
+  private logListeners = new Set<(line: string) => void>();
   private devices: MidiDeviceInfo[] = [];
+  private blePeripherals: BleMidiPeripheralInfo[] = [];
   private handles: PluginListenerHandle[] = [];
   private connected = false;
 
@@ -26,9 +37,18 @@ export class NativeCoreMidiTransport implements MidiTransport {
 
     if (!this.connected) {
       const packetHandle = await CoreMidi.addListener('midiPacket', (packet) => {
-        // Align packet arrival directly with JS performance.now() clock used by metronome beat 0
         const ts = performance.now();
         const events = decodeMidiPacket(new Uint8Array(packet.bytes), ts);
+        for (const ev of events) {
+          for (const listener of this.listeners) {
+            listener(ev);
+          }
+        }
+      });
+
+      const blePacketHandle = await CoreMidi.addListener('bleMidiPacket', (packet) => {
+        const ts = performance.now();
+        const events = decodeBleMidiPacket(new Uint8Array(packet.bytes), ts);
         for (const ev of events) {
           for (const listener of this.listeners) {
             listener(ev);
@@ -39,7 +59,7 @@ export class NativeCoreMidiTransport implements MidiTransport {
       const devicesHandle = await CoreMidi.addListener('devicesChanged', (payload) => {
         this.devices = payload.devices.map((d) => ({
           id: d.id,
-          name: d.name,
+          name: d.offline ? `${d.name} (offline)` : d.name,
           source: 'core_midi',
         }));
         for (const cb of this.deviceListeners) {
@@ -47,14 +67,27 @@ export class NativeCoreMidiTransport implements MidiTransport {
         }
       });
 
-      this.handles.push(packetHandle, devicesHandle);
+      const bleDevicesHandle = await CoreMidi.addListener('bleDevicesChanged', (payload) => {
+        this.blePeripherals = payload.peripherals;
+        for (const cb of this.bleDeviceListeners) {
+          cb(this.blePeripherals);
+        }
+      });
+
+      const logHandle = await CoreMidi.addListener('midiLog', (payload) => {
+        for (const cb of this.logListeners) {
+          cb(payload.line);
+        }
+      });
+
+      this.handles.push(packetHandle, blePacketHandle, devicesHandle, bleDevicesHandle, logHandle);
       this.connected = true;
     }
 
     const res = await CoreMidi.connect();
     this.devices = res.devices.map((d) => ({
       id: d.id,
-      name: d.name,
+      name: d.offline ? `${d.name} (offline)` : d.name,
       source: 'core_midi',
     }));
     return this.devices;
@@ -68,10 +101,40 @@ export class NativeCoreMidiTransport implements MidiTransport {
     const res = await CoreMidi.getDevices();
     this.devices = res.devices.map((d) => ({
       id: d.id,
-      name: d.name,
+      name: d.offline ? `${d.name} (offline)` : d.name,
       source: 'core_midi',
     }));
     return this.devices;
+  }
+
+  async refreshDiagnostics(): Promise<CoreMidiDiagnostics> {
+    if (!this.connected) {
+      await this.connect();
+    }
+    const diag = await CoreMidi.refreshDiagnostics();
+    this.devices = diag.sources.map((d) => ({
+      id: d.id,
+      name: d.offline ? `${d.name} (offline)` : d.name,
+      source: 'core_midi',
+    }));
+    this.blePeripherals = diag.blePeripherals;
+    return diag;
+  }
+
+  async scanBleMidi(): Promise<{ bluetoothState: string; peripherals: BleMidiPeripheralInfo[] }> {
+    if (!this.connected) {
+      await this.connect();
+    }
+    const res = await CoreMidi.scanBleMidi();
+    this.blePeripherals = res.peripherals;
+    return res;
+  }
+
+  async connectBlePeripheral(id: string): Promise<void> {
+    if (!this.connected) {
+      await this.connect();
+    }
+    await CoreMidi.connectBlePeripheral({ id });
   }
 
   disconnect(): void {
@@ -84,6 +147,7 @@ export class NativeCoreMidiTransport implements MidiTransport {
       this.connected = false;
     }
     this.devices = [];
+    this.blePeripherals = [];
   }
 
   getDevices(): MidiDeviceInfo[] {
@@ -101,6 +165,20 @@ export class NativeCoreMidiTransport implements MidiTransport {
     this.deviceListeners.add(listener);
     return () => {
       this.deviceListeners.delete(listener);
+    };
+  }
+
+  onBleDevicesChanged(listener: (peripherals: BleMidiPeripheralInfo[]) => void): () => void {
+    this.bleDeviceListeners.add(listener);
+    return () => {
+      this.bleDeviceListeners.delete(listener);
+    };
+  }
+
+  onLog(listener: (line: string) => void): () => void {
+    this.logListeners.add(listener);
+    return () => {
+      this.logListeners.delete(listener);
     };
   }
 }

@@ -639,3 +639,68 @@ body {
   font-size: 0.84rem;
   color: #6b675c;
 }
+
+.diag-panel {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid #d5d0c3;
+  background: #faf8f3;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.diag-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.diag-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.diag-summary {
+  font-size: 0.78rem;
+  color: #374151;
+}
+
+.diag-device-list,
+.diag-ble-list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.diag-ble-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #e2ddd0;
+}
+
+.diag-log {
+  margin: 0;
+  padding: 0.55rem;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  max-height: 165px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

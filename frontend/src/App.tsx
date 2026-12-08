@@ -291,9 +291,15 @@ export function App() {
         <SettingsModal
           settings={ps.settings}
           midiDevices={ps.midiDevices}
+          blePeripherals={ps.blePeripherals}
+          midiDiagnostics={ps.midiDiagnostics}
+          midiLogs={ps.midiLogs}
           lastPlayedNote={ps.lastPlayedNote}
           onUpdateSettings={(patch) => void ps.updateSettings(patch)}
           onConnectMidi={ps.connectMidi}
+          onRefreshDiagnostics={ps.refreshMidiDiagnostics}
+          onScanBleMidi={ps.scanBleMidi}
+          onConnectBlePeripheral={ps.connectBlePeripheral}
           onResetCalibration={(r) => void ps.resetCalibration(r)}
           onClose={() => setShowSettings(false)}
         />

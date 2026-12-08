@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { getEngineInfo, getGradeBand, initEngineFromBytes } from '../src/adapters/engine';
+import {
+  decodeBleMidiPacket,
+  getEngineInfo,
+  getGradeBand,
+  initEngineFromBytes,
+} from '../src/adapters/engine';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wasmPath = resolve(here, '../src/wasm-pkg/sightread_engine_bg.wasm');
@@ -24,5 +29,13 @@ describe('Rust WASM engine adapter', () => {
     expect(getGradeBand(1000)).toEqual({ band: 3, label: 'Grade 3', rating: 1000 });
     expect(getGradeBand(1600)).toEqual({ band: 6, label: 'Grade 6', rating: 1600 });
     expect(getGradeBand(2100)).toEqual({ band: 8, label: 'Grade 8+', rating: 2100 });
+  });
+
+  it('decodes standard BLE-MIDI 1.0 packets with running status via Rust WASM', () => {
+    // Header 0x80, ts 0x81, NoteOn C4(60) vel 80, ts 0x82, running E4(64) vel 76
+    const events = decodeBleMidiPacket(new Uint8Array([0x80, 0x81, 0x90, 60, 80, 0x82, 64, 76]), 42);
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ kind: 'note_on', midi_pitch: 60, velocity: 80 });
+    expect(events[1]).toMatchObject({ kind: 'note_on', midi_pitch: 64, velocity: 76 });
   });
 });

@@ -1,5 +1,6 @@
 import initWasm, {
   PracticeSession,
+  decode_ble_midi_packet,
   decode_midi_bytes,
   engine_info,
   initSync,
@@ -86,6 +87,11 @@ export function getGradeBand(rating: number): GradeDisplay {
 export function decodeMidiPacket(bytes: Uint8Array, timestampMs: number): MidiInputEvent[] {
   assertInitialized();
   return decode_midi_bytes(bytes, timestampMs).events;
+}
+
+export function decodeBleMidiPacket(bytes: Uint8Array, timestampMs: number): MidiInputEvent[] {
+  assertInitialized();
+  return decode_ble_midi_packet(bytes, timestampMs).events;
 }
 
 export function selectNextExcerpt(request: SelectionRequest): SelectionDecision {
