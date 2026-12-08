@@ -23,6 +23,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("CoreMIDI"),
                 .linkedFramework("CoreAudioKit"),
+                .linkedFramework("CoreBluetooth"),
                 .linkedFramework("UIKit")
             ]
         )

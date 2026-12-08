@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
   s.source = { :git => 'https://github.com/ablonsky/PianoSightRead.git', :tag => s.version.to_s }
   s.source_files = 'ios/Sources/**/*.{swift,h,m,c,cc,mm,cpp}'
   s.ios.deployment_target = '16.0'
-  s.frameworks = 'CoreMIDI', 'CoreAudioKit', 'UIKit'
+  s.frameworks = 'CoreMIDI', 'CoreAudioKit', 'CoreBluetooth', 'UIKit'
   s.dependency 'Capacitor'
   s.swift_version = '5.9'
 end
