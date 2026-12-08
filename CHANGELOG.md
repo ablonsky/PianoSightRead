@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-08
+
+### Frontend & Practice UI
+- add top-bar piano badge, seamless MIDI connect flow, and opt-in MIDI debug toggle (`2660191`)
+
+### iPad Native / CoreMIDI
+- auto-reconnect saved/OS-connected BLE-MIDI piano when CoreMIDI finds no online source (`2808826`)
+
 ## [0.1.1] - 2026-12-08
 
 ### Core Engine (Rust / WASM)
