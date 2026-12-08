@@ -51,6 +51,10 @@ export class OsmdSheetRenderer implements SheetRenderer {
       followCursor: false,
     });
 
+    this.osmd.EngravingRules.FixedMeasureWidth = true;
+    this.osmd.EngravingRules.StretchLastSystemLine = true;
+    this.osmd.EngravingRules.RenderXMeasuresPerLineAkaSystem = 4;
+
     // Re-index and re-apply note colors whenever OSMD re-renders (e.g., on window resize)
     this.osmd.OnRender = () => {
       this.rebuildNoteMap();
@@ -70,6 +74,10 @@ export class OsmdSheetRenderer implements SheetRenderer {
     });
 
     await this.osmd.load(blob);
+    this.osmd.EngravingRules.FixedMeasureWidth = true;
+    this.osmd.EngravingRules.StretchLastSystemLine = true;
+    this.osmd.EngravingRules.RenderXMeasuresPerLineAkaSystem =
+      measureCount >= 4 ? 4 : Math.max(1, measureCount);
     this.osmd.Zoom = computeZoomForExcerpt(measureCount, this.container.clientHeight);
     this.osmd.render();
 

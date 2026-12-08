@@ -12,7 +12,12 @@ Given('I open the PianoSightRead app', async ({ page }) => {
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
 
+  await expect(page.getByTestId('home-screen')).toBeVisible();
   await expect(page.getByTestId('engine-status')).toContainText('sightread-engine');
+  await expect(page.getByTestId('home-start-practice-btn')).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId('home-start-practice-btn').click();
+
+  await expect(page.getByTestId('practice-screen')).toBeVisible();
   await expect(page.locator('[data-testid="osmd-container"] svg').first()).toBeVisible({
     timeout: 15_000,
   });
@@ -40,6 +45,12 @@ Then('rendered SVG notes are mapped to canonical score events', async ({ page })
   const total = Number(match![2]);
   expect(total).toBeGreaterThan(10);
   expect(mapped / total).toBeGreaterThanOrEqual(0.95);
+});
+
+Then('the excerpt displays its composer and public-domain source', async ({ page }) => {
+  await expect(page.getByTestId('excerpt-composer')).toBeVisible();
+  await expect(page.getByTestId('excerpt-source')).toContainText('Source:');
+  await expect(page.getByTestId('excerpt-source')).toContainText('Public Domain');
 });
 
 When(
@@ -130,4 +141,48 @@ When('I click Try Again in Tempo from the review drawer', async ({ page }) => {
 Then('the count-in banner appears on the same excerpt', async ({ page }) => {
   await expect(page.getByTestId('count-in-banner')).toBeVisible();
   await expect(page.getByTestId('excerpt-title')).toHaveText(initialExcerptTitle);
+});
+
+When('I select an excerpt matching {string}', async ({ page }, query: string) => {
+  const select = page.getByTestId('excerpt-select');
+  const matchingValue = await select.evaluate((el, q) => {
+    const htmlSelect = el as HTMLSelectElement;
+    const option = Array.from(htmlSelect.options).find((o) =>
+      o.text.toLowerCase().includes(q.toLowerCase()),
+    );
+    return option?.value ?? null;
+  }, query);
+  expect(matchingValue).not.toBeNull();
+  await select.selectOption(matchingValue!);
+  await expect(page.getByTestId('excerpt-title')).toContainText(query, { timeout: 10_000 });
+  await expect(page.locator('[data-testid="osmd-container"] svg').first()).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
+Then(
+  'the sheet music stage is scrollable and the practice action bar stays inside the viewport',
+  async ({ page }) => {
+    const stageOverflow = await page
+      .getByTestId('paper-stage')
+      .evaluate((el) => window.getComputedStyle(el).overflowY);
+    expect(['auto', 'scroll']).toContain(stageOverflow);
+
+    const actionBar = page.getByTestId('practice-action-bar');
+    await expect(actionBar).toBeVisible();
+    const box = await actionBar.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 2);
+  },
+);
+
+When('I navigate back to the Home screen', async ({ page }) => {
+  await page.getByTestId('back-home-btn').click();
+});
+
+Then('the Home screen is displayed cleanly', async ({ page }) => {
+  await expect(page.getByTestId('home-screen')).toBeVisible();
+  await expect(page.getByTestId('home-start-practice-btn')).toBeEnabled();
 });

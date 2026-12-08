@@ -4,6 +4,7 @@ import { ReviewDrawer } from './components/ReviewDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { SheetMusicView } from './components/SheetMusicView';
 import { StatsModal } from './components/StatsModal';
+import { HomeScreen } from './screens/HomeScreen';
 import { midiPitchToName, usePracticeSession } from './state/usePracticeSession';
 
 const MAJOR_KEYS: Record<number, string> = {
@@ -50,6 +51,7 @@ function formatKey(fifths: number, mode: string): string {
 
 export function App() {
   const ps = usePracticeSession();
+  const [screen, setScreen] = useState<'home' | 'practice'>('home');
   const [mappedNoteIds, setMappedNoteIds] = useState<string[]>([]);
   const [showStats, setShowStats] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -67,224 +69,278 @@ export function App() {
   const isBusyPlaying = ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING';
   const connectedPiano = ps.midiDevices.find((d) => d.source !== 'mock') ?? null;
 
+  function handleGoHome() {
+    ps.stopAndReturnToPreview();
+    setScreen('home');
+  }
+
   return (
-    <div className="app-layout">
-      <header className={`top-bar ${isBusyPlaying ? 'top-bar-dimmed' : ''}`}>
-        <div className="brand-group">
-          <button
-            type="button"
-            className="btn btn-secondary btn-compact"
-            data-testid="open-stats-btn"
-            onClick={() => setShowStats(true)}
-          >
-            Stats
-          </button>
-          <h1>PianoSightRead</h1>
-          {ps.userGrade && (
-            <span className="pill pill-rating" data-testid="user-rating-pill">
-              {ps.userGrade.label} ({Math.round(ps.profile.rating)})
-              {ps.profile.rating_rd > 120 ? ' · Calibrating' : ''}
-            </span>
-          )}
-        </div>
-
-        <div className="top-bar-right">
-          <button
-            type="button"
-            className={`pill pill-button ${connectedPiano ? 'pill-connected' : 'pill-disconnected'}`}
-            data-testid="piano-status-pill"
-            onClick={() => setShowSettings(true)}
-          >
-            {connectedPiano ? `● ${connectedPiano.name}` : '○ Connect Piano'}
-          </button>
-
-          <span className="pill" data-testid="engine-status">
-            {ps.error
-              ? `Error: ${ps.error}`
-              : ps.engineInfo
-                ? `${ps.engineInfo.name} v${ps.engineInfo.version} · Schema v${ps.engineInfo.corpus_schema_version}`
-                : 'Loading Engine...'}
-          </span>
-
-          <button
-            type="button"
-            className="btn btn-secondary btn-compact"
-            data-testid="open-settings-btn"
-            onClick={() => setShowSettings(true)}
-          >
-            Settings & MIDI
-          </button>
-        </div>
-      </header>
-
-      {ps.activeExcerpt && (
-        <section className="meta-strip" data-testid="excerpt-meta">
-          <div className="meta-title">
-            <strong data-testid="excerpt-title">{ps.activeExcerpt.title}</strong>
-            <span className="meta-composer">
-              {ps.activeExcerpt.composer} · mm. {ps.activeExcerpt.measureStart}–
-              {ps.activeExcerpt.measureEnd}
-            </span>
-          </div>
-          <div className="meta-badges">
-            <span className="badge badge-grade" data-testid="grade-output">
-              Excerpt Grade {ps.activeExcerpt.gradeBand} (
-              {Math.round(ps.activeExcerpt.difficultyRating)})
-            </span>
-            <span className="badge">♩ = {ps.activeExcerpt.suggestedBpm}</span>
-            <span className="badge">
-              {ps.activeExcerpt.timeSigNum}/{ps.activeExcerpt.timeSigDen}
-            </span>
-            <span className="badge">
-              {formatKey(ps.activeExcerpt.keyFifths, ps.activeExcerpt.mode)}
-            </span>
-            <span className="badge badge-muted" data-testid="note-mapping-status">
-              Notes mapped: {matchedExpectedCount}/{ps.activeExcerpt.scoreEvents.length}
-            </span>
-          </div>
-        </section>
-      )}
-
-      {ps.phase === 'COUNT_IN' && (
-        <div className="count-in-banner" data-testid="count-in-banner">
-          Count-In: Beat <strong>{ps.countInBeat}</strong> of {ps.activeExcerpt?.timeSigNum ?? 4}
-        </div>
-      )}
-
-      {ps.phase === 'WAIT_MODE' && (
-        <div className="wait-banner" data-testid="wait-mode-banner">
-          <span>
-            <strong>Wait Mode (Unrated):</strong> Step {ps.waitProgress.step} /{' '}
-            {ps.waitProgress.total}
-          </span>
-          {ps.wrongPitchFlash !== null && (
-            <span className="wrong-flash">
-              Try again (pressed {midiPitchToName(ps.wrongPitchFlash)})
-            </span>
-          )}
-        </div>
-      )}
-
-      <main className="paper-stage">
-        <SheetMusicView
-          mxlBlob={ps.activeExcerpt?.mxlBlob ?? null}
-          measureCount={ps.activeExcerpt?.measureCount ?? 8}
-          noteGrades={ps.noteGrades}
-          onRendered={handleRendered}
-        />
-      </main>
-
-      {ps.phase === 'REVIEW' && ps.lastResult ? (
-        <ReviewDrawer
-          result={ps.lastResult}
-          preloadedNext={ps.preloadedNext}
-          onNextExcerpt={() => void ps.loadNextExcerpt()}
-          onRetryTempoMode={() => ps.startTempoSession('unrated_tempo')}
-          onRetryWaitMode={ps.startWaitMode}
+    <>
+      {screen === 'home' ? (
+        <HomeScreen
+          engineInfo={ps.engineInfo}
+          error={ps.error}
+          profile={ps.profile}
+          userGrade={ps.userGrade}
+          skills={ps.skills}
+          recentAttempts={ps.recentAttempts}
+          connectedPiano={connectedPiano}
+          excerptCount={ps.allExcerpts.length}
+          ready={ps.phase !== 'LOADING' && ps.activeExcerpt !== null}
+          onStartPractice={() => setScreen('practice')}
+          onOpenStats={() => setShowStats(true)}
+          onOpenSettings={() => setShowSettings(true)}
         />
       ) : (
-        <footer className="action-bar" data-testid="practice-action-bar">
-          <div className="action-buttons">
-            {ps.phase === 'PREVIEW' && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid="start-count-in-btn"
-                  disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
-                  onClick={() => ps.startTempoSession('rated_tempo')}
-                >
-                  ▶ Start Count-In (Rated)
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  data-testid="start-wait-btn"
-                  disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
-                  onClick={ps.startWaitMode}
-                >
-                  Wait Mode (Unrated)
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  data-testid="next-excerpt-btn"
-                  disabled={ps.allExcerpts.length <= 1}
-                  onClick={() => void ps.loadNextExcerpt()}
-                >
-                  Skip / Next Excerpt →
-                </button>
-              </>
-            )}
-
-            {(ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING') && (
-              <>
-                <span className="badge badge-grade" data-testid="playing-status-badge">
-                  {ps.phase === 'COUNT_IN'
-                    ? 'Count-In...'
-                    : ps.activeMode === 'unrated_tempo'
-                      ? 'Playing (Unrated) — auto-grades on finish'
-                      : 'Playing (Rated) — auto-grades on finish'}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  data-testid="cancel-play-btn"
-                  onClick={ps.stopAndReturnToPreview}
-                >
-                  Cancel
-                </button>
-              </>
-            )}
-
-            {ps.phase === 'WAIT_MODE' && (
+        <div className="app-layout" data-testid="practice-screen">
+          <header className={`top-bar ${isBusyPlaying ? 'top-bar-dimmed' : ''}`}>
+            <div className="brand-group">
               <button
                 type="button"
-                className="btn btn-secondary"
-                data-testid="exit-wait-btn"
-                onClick={ps.stopAndReturnToPreview}
+                className="btn btn-secondary btn-compact"
+                data-testid="back-home-btn"
+                onClick={handleGoHome}
               >
-                Exit Wait Mode
+                ← Home
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                data-testid="open-stats-btn"
+                onClick={() => setShowStats(true)}
+              >
+                Stats
+              </button>
+              <h1>PianoSightRead</h1>
+              {ps.userGrade && (
+                <span className="pill pill-rating" data-testid="user-rating-pill">
+                  {ps.userGrade.label} ({Math.round(ps.profile.rating)})
+                  {ps.profile.rating_rd > 120 ? ' · Calibrating' : ''}
+                </span>
+              )}
+            </div>
 
-          <div className="picker-inline">
-            <label htmlFor="excerpt-select" className="sr-only">
-              Jump to Excerpt
-            </label>
-            <select
-              id="excerpt-select"
-              data-testid="excerpt-select"
-              className="excerpt-select"
-              value={ps.activeExcerpt?.excerptId ?? ''}
-              disabled={isBusyPlaying || ps.allExcerpts.length === 0}
-              onChange={(e) => void ps.selectManualExcerpt(e.target.value)}
-            >
-              {ps.allExcerpts.map((ex) => (
-                <option key={ex.excerptId} value={ex.excerptId}>
-                  Grade {ex.gradeBand} ({Math.round(ex.difficultyRating)}) — {ex.title} (mm.{' '}
-                  {ex.measureStart}–{ex.measureEnd})
-                </option>
-              ))}
-            </select>
-          </div>
-        </footer>
-      )}
+            <div className="top-bar-right">
+              <button
+                type="button"
+                className={`pill pill-button ${connectedPiano ? 'pill-connected' : 'pill-disconnected'}`}
+                data-testid="piano-status-pill"
+                onClick={() => setShowSettings(true)}
+              >
+                {connectedPiano ? `● ${connectedPiano.name}` : '○ Connect Piano'}
+              </button>
 
-      {import.meta.env.DEV && (
-        <DevMidiSimulator
-          phase={ps.phase}
-          qwertyEnabled={ps.qwertyEnabled}
-          qwertyOctave={ps.qwertyOctave}
-          activeMockPitch={ps.activeMockPitch}
-          lastPlayedNote={ps.lastPlayedNote}
-          onToggleQwerty={ps.setQwertyEnabled}
-          onChangeOctave={ps.setQwertyOctave}
-          onPlayPitch={ps.triggerMockPitch}
-          onSimulateRated={(simProfile) => void ps.runSimulatedRatedAttempt(simProfile)}
-          onPlayNextWaitChord={ps.playNextWaitChord}
-        />
+              <span className="pill" data-testid="engine-status">
+                {ps.error
+                  ? `Error: ${ps.error}`
+                  : ps.engineInfo
+                    ? `${ps.engineInfo.name} v${ps.engineInfo.version} · Schema v${ps.engineInfo.corpus_schema_version}`
+                    : 'Loading Engine...'}
+              </span>
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                data-testid="open-settings-btn"
+                onClick={() => setShowSettings(true)}
+              >
+                Settings &amp; MIDI
+              </button>
+            </div>
+          </header>
+
+          {ps.activeExcerpt && (
+            <section className="meta-strip" data-testid="excerpt-meta">
+              <div className="meta-title">
+                <strong data-testid="excerpt-title">{ps.activeExcerpt.title}</strong>
+                <span className="meta-composer" data-testid="excerpt-composer">
+                  {ps.activeExcerpt.composer} · mm. {ps.activeExcerpt.measureStart}–
+                  {ps.activeExcerpt.measureEnd}
+                </span>
+                <span className="meta-source" data-testid="excerpt-source">
+                  Source: {ps.activeExcerpt.source} ({ps.activeExcerpt.sourceLicense})
+                </span>
+              </div>
+              <div className="meta-badges">
+                <span className="badge badge-grade" data-testid="grade-output">
+                  Excerpt Grade {ps.activeExcerpt.gradeBand} (
+                  {Math.round(ps.activeExcerpt.difficultyRating)})
+                </span>
+                <span className="badge">♩ = {ps.activeExcerpt.suggestedBpm}</span>
+                <span className="badge">
+                  {ps.activeExcerpt.timeSigNum}/{ps.activeExcerpt.timeSigDen}
+                </span>
+                <span className="badge">
+                  {formatKey(ps.activeExcerpt.keyFifths, ps.activeExcerpt.mode)}
+                </span>
+                <span className="badge badge-muted" data-testid="note-mapping-status">
+                  Notes mapped: {matchedExpectedCount}/{ps.activeExcerpt.scoreEvents.length}
+                </span>
+              </div>
+            </section>
+          )}
+
+          {ps.phase === 'COUNT_IN' && (
+            <div className="count-in-banner" data-testid="count-in-banner">
+              <span className="count-in-label">
+                Count-In ({ps.activeExcerpt?.timeSigNum ?? 4}/{ps.activeExcerpt?.timeSigDen ?? 4}):
+              </span>
+              <div className="count-in-beats">
+                {Array.from({ length: ps.activeExcerpt?.timeSigNum ?? 4 }, (_, idx) => {
+                  const beatNum = idx + 1;
+                  const isActive = ps.countInBeat === beatNum;
+                  return (
+                    <span
+                      key={beatNum}
+                      className={`beat-dot ${beatNum === 1 ? 'beat-accent' : ''} ${
+                        isActive ? 'beat-active' : ''
+                      }`}
+                    >
+                      {beatNum}
+                    </span>
+                  );
+                })}
+              </div>
+              <span className="count-in-hint">→ Play on next beat 1</span>
+            </div>
+          )}
+
+          {ps.phase === 'WAIT_MODE' && (
+            <div className="wait-banner" data-testid="wait-mode-banner">
+              <span>
+                <strong>Wait Mode (Unrated):</strong> Step {ps.waitProgress.step} /{' '}
+                {ps.waitProgress.total}
+              </span>
+              {ps.wrongPitchFlash !== null && (
+                <span className="wrong-flash">
+                  Try again (pressed {midiPitchToName(ps.wrongPitchFlash)})
+                </span>
+              )}
+            </div>
+          )}
+
+          <main className="paper-stage" data-testid="paper-stage">
+            <SheetMusicView
+              mxlBlob={ps.activeExcerpt?.mxlBlob ?? null}
+              measureCount={ps.activeExcerpt?.measureCount ?? 8}
+              noteGrades={ps.noteGrades}
+              onRendered={handleRendered}
+            />
+          </main>
+
+          {ps.phase === 'REVIEW' && ps.lastResult ? (
+            <ReviewDrawer
+              result={ps.lastResult}
+              preloadedNext={ps.preloadedNext}
+              onNextExcerpt={() => void ps.loadNextExcerpt()}
+              onRetryTempoMode={() => ps.startTempoSession('unrated_tempo')}
+              onRetryWaitMode={ps.startWaitMode}
+            />
+          ) : (
+            <footer className="action-bar" data-testid="practice-action-bar">
+              <div className="action-buttons">
+                {ps.phase === 'PREVIEW' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      data-testid="start-count-in-btn"
+                      disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
+                      onClick={() => ps.startTempoSession('rated_tempo')}
+                    >
+                      ▶ Start Count-In (Rated)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="start-wait-btn"
+                      disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
+                      onClick={ps.startWaitMode}
+                    >
+                      Wait Mode (Unrated)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="next-excerpt-btn"
+                      disabled={ps.allExcerpts.length <= 1}
+                      onClick={() => void ps.loadNextExcerpt()}
+                    >
+                      Skip / Next Excerpt →
+                    </button>
+                  </>
+                )}
+
+                {(ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING') && (
+                  <>
+                    <span className="badge badge-grade" data-testid="playing-status-badge">
+                      {ps.phase === 'COUNT_IN'
+                        ? 'Count-In...'
+                        : ps.activeMode === 'unrated_tempo'
+                          ? 'Playing (Unrated) — auto-grades on finish'
+                          : 'Playing (Rated) — auto-grades on finish'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="cancel-play-btn"
+                      onClick={ps.stopAndReturnToPreview}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+
+                {ps.phase === 'WAIT_MODE' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    data-testid="exit-wait-btn"
+                    onClick={ps.stopAndReturnToPreview}
+                  >
+                    Exit Wait Mode
+                  </button>
+                )}
+              </div>
+
+              <div className="picker-inline">
+                <label htmlFor="excerpt-select" className="sr-only">
+                  Jump to Excerpt
+                </label>
+                <select
+                  id="excerpt-select"
+                  data-testid="excerpt-select"
+                  className="excerpt-select"
+                  value={ps.activeExcerpt?.excerptId ?? ''}
+                  disabled={isBusyPlaying || ps.allExcerpts.length === 0}
+                  onChange={(e) => void ps.selectManualExcerpt(e.target.value)}
+                >
+                  {ps.allExcerpts.map((ex) => (
+                    <option key={ex.excerptId} value={ex.excerptId}>
+                      Grade {ex.gradeBand} ({Math.round(ex.difficultyRating)}) — {ex.title} ·{' '}
+                      {ex.composer} (mm. {ex.measureStart}–{ex.measureEnd})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </footer>
+          )}
+
+          {import.meta.env.DEV && (
+            <DevMidiSimulator
+              phase={ps.phase}
+              qwertyEnabled={ps.qwertyEnabled}
+              qwertyOctave={ps.qwertyOctave}
+              activeMockPitch={ps.activeMockPitch}
+              lastPlayedNote={ps.lastPlayedNote}
+              onToggleQwerty={ps.setQwertyEnabled}
+              onChangeOctave={ps.setQwertyOctave}
+              onPlayPitch={ps.triggerMockPitch}
+              onSimulateRated={(simProfile) => void ps.runSimulatedRatedAttempt(simProfile)}
+              onPlayNextWaitChord={ps.playNextWaitChord}
+            />
+          )}
+        </div>
       )}
 
       {showStats && (
@@ -316,6 +372,6 @@ export function App() {
           onClose={() => setShowSettings(false)}
         />
       )}
-    </div>
+    </>
   );
 }

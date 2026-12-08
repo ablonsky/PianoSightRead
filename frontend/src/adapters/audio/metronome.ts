@@ -8,13 +8,17 @@ export interface CountInOptions {
 }
 
 /**
- * Zero-asset Web Audio API count-in and optional continuous metronome.
- * Defaults to count-in only (stops clicking once beat 0 of the piece begins).
+ * Hardware-clock Web Audio API lookahead metronome.
+ *
+ * Unlike `setTimeout`-triggered audio (which drifts and stutters on beat 1 while iPadOS
+ * wakes the audio DAC), this primes `AudioContext.resume()` first, waits a brief 120ms
+ * warm-up lead, and schedules every click directly on `AudioContext.currentTime`.
  */
 export class WebAudioMetronome {
   private ctx: AudioContext | null = null;
-  private timers: number[] = [];
-  private intervalId: number | null = null;
+  private visualTimers: number[] = [];
+  private lookaheadId: number | null = null;
+  private runId = 0;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -25,79 +29,124 @@ export class WebAudioMetronome {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
     return this.ctx;
   }
 
-  private playClick(accent: boolean, volume: number): void {
-    const ctx = this.ensureContext();
-    if (!ctx || volume <= 0) return;
-
-    const now = ctx.currentTime;
+  private scheduleClickAt(
+    ctx: AudioContext,
+    audioTimeSec: number,
+    accent: boolean,
+    volume: number,
+  ): void {
+    if (volume <= 0) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(accent ? 1180 : 820, now);
+    osc.frequency.setValueAtTime(accent ? 1240 : 840, audioTimeSec);
 
-    const peak = Math.max(0.01, Math.min(1, volume)) * (accent ? 0.32 : 0.2);
-    gain.gain.setValueAtTime(peak, now);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.045);
+    const peak = Math.max(0.01, Math.min(1, volume)) * (accent ? 0.34 : 0.2);
+    gain.gain.setValueAtTime(0.0001, audioTimeSec);
+    gain.gain.linearRampToValueAtTime(peak, audioTimeSec + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0008, audioTimeSec + 0.048);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.05);
+    osc.start(audioTimeSec);
+    osc.stop(audioTimeSec + 0.055);
   }
 
   startCountIn(options: CountInOptions): void {
     this.stop();
-    this.ensureContext();
+    const myRunId = this.runId;
+    const ctx = this.ensureContext();
 
-    const msPerBeat = 60_000 / Math.max(30, Math.min(240, options.bpm));
+    const safeBpm = Math.max(30, Math.min(240, options.bpm));
+    const secPerBeat = 60.0 / safeBpm;
+    const msPerBeat = secPerBeat * 1000.0;
     const countInBeats = Math.max(2, Math.min(12, options.beatsPerBar));
 
-    for (let i = 0; i < countInBeats; i++) {
-      const beatNum = i + 1;
-      const delay = Math.round(i * msPerBeat);
-      const id = window.setTimeout(() => {
-        this.playClick(beatNum === 1, options.volume);
-        options.onBeat?.(beatNum, true);
-      }, delay);
-      this.timers.push(id);
-    }
+    const beginScheduled = () => {
+      if (this.runId !== myRunId) return;
 
-    const startDelay = Math.round(countInBeats * msPerBeat);
-    const startTimer = window.setTimeout(() => {
-      const playStartMs = performance.now();
-      options.onPlayStart(playStartMs);
+      // 120ms hardware warm-up lead so beat 1 is crystal-steady on iPadOS
+      const leadSec = 0.12;
+      const anchorPerfMs = performance.now() + leadSec * 1000.0;
+      const anchorAudioSec = ctx ? ctx.currentTime + leadSec : 0;
 
-      if (options.continuousAfterCountIn) {
-        let beatIdx = 0;
-        const tickPlay = () => {
-          const beatNum = (beatIdx % countInBeats) + 1;
-          this.playClick(beatNum === 1, options.volume);
-          options.onBeat?.(beatNum, false);
-          beatIdx += 1;
-        };
-        tickPlay();
-        this.intervalId = window.setInterval(tickPlay, msPerBeat);
+      // Schedule every count-in click directly on the Web Audio hardware clock
+      for (let i = 0; i < countInBeats; i++) {
+        const beatNum = i + 1;
+        if (ctx) {
+          this.scheduleClickAt(ctx, anchorAudioSec + i * secPerBeat, beatNum === 1, options.volume);
+        }
+        const visualDelayMs = Math.max(0, Math.round(leadSec * 1000 + i * msPerBeat));
+        const tId = window.setTimeout(() => {
+          if (this.runId !== myRunId) return;
+          options.onBeat?.(beatNum, true);
+        }, visualDelayMs);
+        this.visualTimers.push(tId);
       }
-    }, startDelay);
 
-    this.timers.push(startTimer);
+      const playStartAudioSec = anchorAudioSec + countInBeats * secPerBeat;
+      const playStartPerfMs = anchorPerfMs + countInBeats * msPerBeat;
+      const startDelayMs = Math.max(0, Math.round(playStartPerfMs - performance.now()));
+
+      const startTimer = window.setTimeout(() => {
+        if (this.runId !== myRunId) return;
+        options.onPlayStart(playStartPerfMs);
+      }, startDelayMs);
+      this.visualTimers.push(startTimer);
+
+      // Optional continuous metronome using hardware lookahead scheduling
+      if (options.continuousAfterCountIn && ctx) {
+        let nextBeatIndex = 0;
+        const scheduleAheadSec = 0.2;
+
+        const schedulePending = () => {
+          if (this.runId !== myRunId) return;
+          const horizon = ctx.currentTime + scheduleAheadSec;
+          while (playStartAudioSec + nextBeatIndex * secPerBeat < horizon) {
+            const beatTime = playStartAudioSec + nextBeatIndex * secPerBeat;
+            const beatNum = (nextBeatIndex % countInBeats) + 1;
+            this.scheduleClickAt(ctx, beatTime, beatNum === 1, options.volume);
+
+            const uiDelayMs = Math.max(0, Math.round((beatTime - ctx.currentTime) * 1000));
+            const uiTimer = window.setTimeout(() => {
+              if (this.runId !== myRunId) return;
+              options.onBeat?.(beatNum, false);
+            }, uiDelayMs);
+            this.visualTimers.push(uiTimer);
+            nextBeatIndex += 1;
+          }
+        };
+
+        schedulePending();
+        this.lookaheadId = window.setInterval(schedulePending, 25);
+      }
+    };
+
+    if (ctx && ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .catch(() => {})
+        .finally(() => {
+          beginScheduled();
+        });
+    } else {
+      beginScheduled();
+    }
   }
 
   stop(): void {
-    for (const id of this.timers) {
+    this.runId += 1;
+    for (const id of this.visualTimers) {
       window.clearTimeout(id);
     }
-    this.timers = [];
-    if (this.intervalId !== null) {
-      window.clearInterval(this.intervalId);
-      this.intervalId = null;
+    this.visualTimers = [];
+    if (this.lookaheadId !== null) {
+      window.clearInterval(this.lookaheadId);
+      this.lookaheadId = null;
     }
   }
 

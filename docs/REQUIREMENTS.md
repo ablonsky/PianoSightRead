@@ -84,6 +84,7 @@ To prevent scope creep while keeping the architecture future-proof, features are
 - Windows dev adapters (Web MIDI + Mock Piano Simulator + `sql.js`) and iPad Capacitor shell (native CoreMIDI/BLE MIDI + SQLite) built via GitHub Actions.
 
 ### Phase 1.5 — Polish & Nice-to-Haves
+- **Enhanced Count-In UX (Non-4/4 Clarity):** Stronger visual pre-roll / compound-meter accenting (e.g., 6/8 two-beat vs. six-beat feel, animated cursor lead-in on bar 1) so starting on the exact downbeat is effortless in every time signature.
 - **Lightweight Offline Piano Synth (Review Playback):** Bundled compact Web Audio synth / tiny SF2 sample set to play back the reference excerpt during the post-play review screen (and optionally compare "your recording vs. reference").
 - **Smart Unseen Cooldown & Recycling:** Preserve strictly unseen priority over the long term, with a configurable cooldown (e.g., `~7+ days`) allowing older excerpts to recycle gracefully once a rating band's unseen pool is exhausted or stale.
 - **Auto-Scroll for Longer Excerpts:** Keep single-screen fit as the default, while enabling smooth vertical/measure-following auto-scroll whenever a musically coherent excerpt won't comfortably fit on one screen.

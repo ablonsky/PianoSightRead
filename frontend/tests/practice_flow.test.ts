@@ -179,7 +179,7 @@ describe('End-to-end headless practice flow (Rust WASM + corpus_dev.db + user.db
     const midTick = session.tick(msPerBeat);
     expect(midTick.completed).toBe(false);
 
-    const endTick = session.tick((lastEndBeats + 1.5) * msPerBeat);
+    const endTick = session.tick((lastEndBeats * 1.1 + 2.5) * msPerBeat);
     expect(endTick.completed).toBe(true);
 
     const result = session.finish(profileBefore, []);

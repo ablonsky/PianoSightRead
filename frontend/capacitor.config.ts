@@ -8,7 +8,7 @@ const config: CapacitorConfig = {
     contentInset: 'automatic',
     backgroundColor: '#f4f1ea',
     preferredContentMode: 'mobile',
-    scrollEnabled: false,
+    scrollEnabled: true,
   },
 };
 

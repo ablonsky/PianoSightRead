@@ -42,6 +42,12 @@ describe('Web SQLite CorpusRepo against corpus_dev.db', () => {
         excerpts[i - 1].difficultyRating,
       );
     }
+
+    for (const ex of excerpts) {
+      expect(ex.composer.trim().length).toBeGreaterThan(0);
+      expect(ex.source.trim().length).toBeGreaterThan(0);
+      expect(ex.sourceLicense.trim().length).toBeGreaterThan(0);
+    }
   });
 
   it('loads excerpt detail with valid .mxl ZIP bytes and canonical score_events', async () => {

@@ -7,6 +7,7 @@ Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
     Then the engine status badge shows "sightread-engine"
     And the sheet music container renders an SVG score
     And rendered SVG notes are mapped to canonical score events
+    And the excerpt displays its composer and public-domain source
 
   Scenario: Completing a rated sight-reading attempt reveals colored review, updates rating, and preloads the next excerpt
     Given I open the PianoSightRead app
@@ -37,3 +38,10 @@ Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
     When I simulate a "good" rated sight-reading performance
     And I click Try Again in Tempo from the review drawer
     Then the count-in banner appears on the same excerpt
+
+  Scenario: Navigating Home and viewing a tall excerpt keeps bottom controls visible while allowing scroll
+    Given I open the PianoSightRead app
+    When I select an excerpt matching "BWV 846"
+    Then the sheet music stage is scrollable and the practice action bar stays inside the viewport
+    When I navigate back to the Home screen
+    Then the Home screen is displayed cleanly

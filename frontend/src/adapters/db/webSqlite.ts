@@ -19,6 +19,8 @@ function rowToSummary(row: Record<string, unknown>): ExcerptSummary {
     workId: String(row.work_id),
     title: String(row.title),
     composer: String(row.composer),
+    source: String(row.source),
+    sourceLicense: String(row.source_license),
     era: row.era == null ? null : String(row.era),
     measureStart: Number(row.measure_start),
     measureEnd: Number(row.measure_end),
@@ -59,7 +61,7 @@ class WebSqlCorpusRepo implements CorpusRepo {
   async listExcerpts(): Promise<ExcerptSummary[]> {
     const stmt = this.db.prepare(`
       SELECT
-        e.excerpt_id, e.work_id, w.title, w.composer, w.era,
+        e.excerpt_id, e.work_id, w.title, w.composer, w.source, w.source_license, w.era,
         e.measure_start, e.measure_end, e.measure_count, e.is_full_work,
         e.key_fifths, e.mode, e.time_sig_num, e.time_sig_den,
         e.suggested_bpm, e.note_count, e.difficulty_rating, e.grade_band,
@@ -83,7 +85,7 @@ class WebSqlCorpusRepo implements CorpusRepo {
   async getExcerpt(excerptId: string): Promise<ExcerptDetail | null> {
     const stmt = this.db.prepare(`
       SELECT
-        e.excerpt_id, e.work_id, w.title, w.composer, w.era,
+        e.excerpt_id, e.work_id, w.title, w.composer, w.source, w.source_license, w.era,
         e.measure_start, e.measure_end, e.measure_count, e.is_full_work,
         e.key_fifths, e.mode, e.time_sig_num, e.time_sig_den,
         e.suggested_bpm, e.note_count, e.difficulty_rating, e.grade_band,

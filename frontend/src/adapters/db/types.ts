@@ -14,6 +14,8 @@ export interface ExcerptSummary {
   workId: string;
   title: string;
   composer: string;
+  source: string;
+  sourceLicense: string;
   era: string | null;
   measureStart: number;
   measureEnd: number;

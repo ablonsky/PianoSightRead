@@ -9,9 +9,12 @@
   box-sizing: border-box;
 }
 
-body {
+html,
+body,
+#root {
   margin: 0;
-  min-height: 100vh;
+  height: 100%;
+  overflow: hidden;
 }
 
 .sr-only {
@@ -26,11 +29,131 @@ body {
 .app-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100dvh;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 0.65rem 1.25rem 0.9rem;
-  gap: 0.6rem;
+  padding: calc(0.6rem + env(safe-area-inset-top)) 1.15rem calc(0.75rem + env(safe-area-inset-bottom));
+  gap: 0.55rem;
+  overflow: hidden;
+}
+
+.home-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: calc(1rem + env(safe-area-inset-top)) 1.5rem calc(1.25rem + env(safe-area-inset-bottom));
+  gap: 1.25rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.home-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.home-brand h1 {
+  margin: 0;
+  font-size: 1.55rem;
+  letter-spacing: -0.02em;
+}
+
+.home-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: auto 0;
+}
+
+.home-hero-card {
+  background: #ffffff;
+  border: 1px solid #e2ddd0;
+  border-radius: 16px;
+  padding: 1.75rem;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.home-eyebrow {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #1d4ed8;
+  margin-bottom: 0.35rem;
+}
+
+.home-hero-copy h2 {
+  margin: 0;
+  font-size: 1.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.home-rating-chip {
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: #e3ecf8;
+  color: #1d4ed8;
+}
+
+.home-subtitle {
+  margin: 0.5rem 0 0;
+  color: #5c594f;
+  font-size: 0.96rem;
+  line-height: 1.5;
+}
+
+.home-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+
+.btn-lg {
+  padding: 0.75rem 1.35rem;
+  font-size: 0.98rem;
+  min-height: 46px;
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+}
+
+.home-stat-card {
+  background: #ffffff;
+  border: 1px solid #e2ddd0;
+  border-radius: 12px;
+  padding: 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.home-stat-value {
+  font-size: 1.25rem;
+  text-transform: capitalize;
 }
 
 .top-bar {
@@ -128,6 +251,15 @@ body {
   font-size: 0.88rem;
 }
 
+.meta-source {
+  color: #787368;
+  font-size: 0.78rem;
+  background: #f5f2ea;
+  border: 1px solid #e5e0d3;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+}
+
 .meta-badges {
   display: flex;
   flex-wrap: wrap;
@@ -170,7 +302,47 @@ body {
   background: #fef3c7;
   color: #92400e;
   justify-content: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.count-in-label {
+  font-weight: 700;
+}
+
+.count-in-beats {
+  display: inline-flex;
+  align-items: center;
   gap: 0.4rem;
+}
+
+.beat-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #fde68a;
+  color: #78350f;
+  font-weight: 700;
+  font-size: 0.88rem;
+  transition: transform 0.08s ease, background-color 0.08s ease;
+}
+
+.beat-accent {
+  border: 2px solid #b45309;
+}
+
+.beat-active {
+  background: #d97706;
+  color: #ffffff;
+  transform: scale(1.18);
+}
+
+.count-in-hint {
+  font-size: 0.84rem;
+  font-weight: 600;
 }
 
 .wait-banner {
@@ -184,7 +356,8 @@ body {
 }
 
 .paper-stage {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: #fffdf8;
@@ -192,8 +365,10 @@ body {
   border-radius: 12px;
   padding: 0.7rem 0.95rem;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
-  overflow: auto;
-  min-height: 340px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .sheet-wrapper {
