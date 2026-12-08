@@ -339,3 +339,56 @@ fn selector_prefers_unseen_and_biases_toward_weak_skills() {
     assert_eq!(fallback.selected_excerpt_id, "seen_exact");
     assert!(fallback.used_fallback_seen);
 }
+
+#[test]
+fn tempo_session_lets_final_whole_note_measure_play_out_completely() {
+    // 2-bar excerpt at 120 BPM (500ms/beat), ending with a 4-beat whole note (beats 4.0..8.0)
+    let score = ExcerptScore {
+        excerpt_id: "whole_note_ending".into(),
+        difficulty_rating: 600.0,
+        suggested_bpm: 120,
+        skill_tags: vec!["fundamentals".into()],
+        notes: vec![
+            ExpectedNote {
+                note_id: "m0_s1_b0_p60".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 60,
+                onset_beats: 0.0,
+                duration_beats: 4.0,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+            ExpectedNote {
+                note_id: "m1_s1_b0_p64".into(),
+                measure_index: 1,
+                staff: 1,
+                midi_pitch: 64,
+                onset_beats: 4.0,
+                duration_beats: 4.0,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+        ],
+    };
+
+    let mut session = PracticeSession::from_rust(
+        score,
+        SessionConfig {
+            mode: SessionMode::RatedTempo,
+            bpm: 120.0,
+            live_coloring: false,
+            continuous_metronome: false,
+        },
+    );
+
+    session.push_midi_rust(note_on(60, 0.0));
+    session.push_midi_rust(note_on(64, 2000.0)); // Beat 4 downbeat
+
+    // 700ms after hitting the final whole note (beat 5.4): must NOT short-circuit yet!
+    assert!(!session.tick_rust(2700.0).completed);
+    // Beat 7.5 (3750ms): still holding the final whole note!
+    assert!(!session.tick_rust(3750.0).completed);
+    // Right after beat 8.0 + small release grace (~4150ms): completes cleanly!
+    assert!(session.tick_rust(4250.0).completed);
+}
