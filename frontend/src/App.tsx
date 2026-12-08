@@ -311,6 +311,7 @@ export function App() {
           onRefreshDiagnostics={ps.refreshMidiDiagnostics}
           onScanBleMidi={ps.scanBleMidi}
           onConnectBlePeripheral={ps.connectBlePeripheral}
+          onClearLogs={ps.clearMidiLogs}
           onResetCalibration={(r) => void ps.resetCalibration(r)}
           onClose={() => setShowSettings(false)}
         />

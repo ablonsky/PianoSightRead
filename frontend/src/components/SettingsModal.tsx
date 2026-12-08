@@ -17,6 +17,7 @@ export interface SettingsModalProps {
   onRefreshDiagnostics: () => Promise<string>;
   onScanBleMidi: () => Promise<string>;
   onConnectBlePeripheral: (id: string) => Promise<string>;
+  onClearLogs: () => Promise<void>;
   onResetCalibration: (startingRating: number) => void;
   onClose: () => void;
 }
@@ -34,6 +35,7 @@ export function SettingsModal({
   onRefreshDiagnostics,
   onScanBleMidi,
   onConnectBlePeripheral,
+  onClearLogs,
   onResetCalibration,
   onClose,
 }: SettingsModalProps) {
@@ -252,6 +254,13 @@ export function SettingsModal({
                     onClick={handleCopyLogs}
                   >
                     {copyStatus ?? 'Copy Log'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-compact"
+                    onClick={() => void onClearLogs()}
+                  >
+                    Clear Log
                   </button>
                 </div>
               </div>

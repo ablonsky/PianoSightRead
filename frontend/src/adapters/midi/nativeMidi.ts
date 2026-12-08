@@ -137,6 +137,11 @@ export class NativeCoreMidiTransport implements MidiTransport {
     await CoreMidi.connectBlePeripheral({ id });
   }
 
+  async clearLogs(): Promise<void> {
+    if (!this.isSupported()) return;
+    await CoreMidi.clearLogs();
+  }
+
   disconnect(): void {
     for (const h of this.handles) {
       void h.remove();

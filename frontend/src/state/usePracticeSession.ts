@@ -802,6 +802,11 @@ export function usePracticeSession() {
     }
   }, []);
 
+  const clearMidiLogs = useCallback(async (): Promise<void> => {
+    setMidiLogs([]);
+    await nativeMidiRef.current?.clearLogs().catch(() => {});
+  }, []);
+
   const triggerMockPitch = useCallback((midiPitch: number) => {
     mockMidiRef.current?.emitNoteOn(midiPitch, 84, performance.now());
   }, []);
@@ -853,5 +858,6 @@ export function usePracticeSession() {
     refreshMidiDiagnostics,
     scanBleMidi,
     connectBlePeripheral,
+    clearMidiLogs,
   };
 }
