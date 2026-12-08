@@ -22,6 +22,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
 
     private static let bleMidiServiceUUID = CBUUID(string: "03B80E5A-EDE8-4B33-A751-6CE34EC4C700")
     private static let bleMidiCharUUID = CBUUID(string: "7772E5DB-3868-4112-A1A9-F2669D106BF3")
+    private static let lastBlePeripheralKey = "PianoSightRead.LastBleMidiPeripheralUUID"
 
     // Standard CoreMIDI state
     private var midiClient = MIDIClientRef()
@@ -37,6 +38,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     private var activeBlePeripheral: CBPeripheral?
     private var activeBleChar: CBCharacteristic?
     private var pendingScanAfterPowerOn = false
+    private var pendingAutoConnect = false
     private var scanStopWorkItem: DispatchWorkItem?
     private var rxBlePacketCount = 0
 
@@ -59,7 +61,19 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         reconnectAllSources()
         let sources = listSources()
         emitLog("CoreMIDI connect: activateStatus=\(actStatus), sources=\(sources.count)")
-        call.resolve(["devices": sources])
+
+        // If no online CoreMIDI source is present, automatically attempt standard BLE-MIDI reconnect
+        let hasOnlineCoreMidi = sources.contains { ($0["offline"] as? Bool) == false }
+        if !hasOnlineCoreMidi {
+            ensureCentralManager()
+            if let cm = centralManager, cm.state == .poweredOn {
+                attemptAutoReconnectBle(cm)
+            } else {
+                pendingAutoConnect = true
+            }
+        }
+
+        call.resolve(["devices": listSources()])
     }
 
     @objc func disconnect(_ call: CAPPluginCall) {
@@ -330,9 +344,9 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         if let ble = activeBlePeripheral, activeBleChar != nil {
             devices.append([
                 "id": ble.identifier.uuidString,
-                "name": "\(ble.name ?? "BLE MIDI Piano") (Direct BLE)",
+                "name": ble.name ?? "Bluetooth MIDI Piano",
                 "offline": ble.state != .connected,
-                "driverOwner": "CoreBluetooth.DirectBLE"
+                "driverOwner": "CoreBluetooth.BLEMIDI"
             ])
         }
 
@@ -451,6 +465,29 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
             }
     }
 
+    private func attemptAutoReconnectBle(_ cm: CBCentralManager) {
+        guard activeBlePeripheral == nil || activeBlePeripheral?.state != .connected else { return }
+        refreshRetrievedConnectedPeripherals(cm)
+
+        var target: CBPeripheral?
+        if let savedId = UserDefaults.standard.string(forKey: Self.lastBlePeripheralKey),
+           let uuid = UUID(uuidString: savedId) {
+            target = discoveredPeripherals[uuid] ?? cm.retrievePeripherals(withIdentifiers: [uuid]).first
+        }
+        if target == nil, let firstOsConnectedId = alreadyConnectedIds.first {
+            target = discoveredPeripherals[firstOsConnectedId]
+        }
+
+        guard let peripheral = target else { return }
+        discoveredPeripherals[peripheral.identifier] = peripheral
+        activeBlePeripheral = peripheral
+        activeBleChar = nil
+        rxBlePacketCount = 0
+        peripheral.delegate = self
+        emitLog("Auto-reconnecting to BLE MIDI piano '\(peripheral.name ?? "Piano")'...")
+        cm.connect(peripheral, options: nil)
+    }
+
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let stateStr = describeCentralState(central.state)
         emitLog("CBCentralManager state -> \(stateStr)")
@@ -459,6 +496,10 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
             if pendingScanAfterPowerOn {
                 pendingScanAfterPowerOn = false
                 startBleScan(central)
+            } else if pendingAutoConnect {
+                pendingAutoConnect = false
+                attemptAutoReconnectBle(central)
+                notifyBleDevicesChanged()
             } else {
                 notifyBleDevicesChanged()
             }
@@ -482,6 +523,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.lastBlePeripheralKey)
         emitLog("BLE didConnect '\(peripheral.name ?? "Unnamed")' — discovering services...")
         notifyBleDevicesChanged()
         peripheral.discoverServices([Self.bleMidiServiceUUID])
