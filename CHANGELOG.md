@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-08
+
+### Core Engine (Rust / WASM)
+- add standard BLE-MIDI 1.0 packet decoder and unit tests (`bc3d42a`)
+
+### Frontend & Practice UI
+- add MIDI diagnostics panel, BLE inspector, and Copy Log button in Settings (`f4e92a8`)
+
+### iPad Native / CoreMIDI
+- harden CoreMidiPlugin with CoreMIDI/BLE diagnostics, swipe-dismiss refresh, and BLE fallback (`f3d5eb9`)
+
+### Maintenance
+- prompt for Apple ID email in deploy_ipad.py account login (`4b33547`)
+- add interactive make deploy script for portable USB iPad sideloading (`6bd8b4b`)
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
