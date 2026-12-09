@@ -98,12 +98,15 @@ def collect_bach_hymn_works(
                 rejections.append((corpus_path, f"Skipped non-SATB part count ({len(list(raw.parts))})"))
                 continue
             grand = normalize_to_grand_staff(raw)
+            is_christmas = any(
+                tag in corpus_path for tag in ("bwv248.", "bwv314", "bwv368")
+            )
             collected.append(
                 BachHymnCandidate(
                     work_id=work_id,
                     title=title,
                     composer="Johann Sebastian Bach",
-                    era="Baroque / Hymn",
+                    era="Christmas / Baroque" if is_christmas else "Baroque / Hymn",
                     source="music21 Bach Chorales Corpus (CCARH)",
                     grand_staff=grand,
                 )

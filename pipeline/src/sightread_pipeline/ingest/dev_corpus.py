@@ -110,7 +110,7 @@ DEV_CORPUS_SOURCES: list[CuratedSource] = [
         corpus_path="bach/bwv248.5.mxl",
         title="Christmas Oratorio: Wie soll ich dich empfangen, BWV 248/5",
         composer="Johann Sebastian Bach",
-        era="Baroque",
+        era="Christmas / Baroque",
         source="music21 Bach Chorales Corpus (CCARH)",
         max_excerpts=2,
     ),

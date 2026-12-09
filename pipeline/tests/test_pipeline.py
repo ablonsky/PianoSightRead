@@ -16,8 +16,13 @@ from sightread_pipeline.clean import normalize_to_grand_staff
 from sightread_pipeline.event_extractor import extract_score_events
 from sightread_pipeline.ingest.dev_corpus import DEV_FOLK_SOURCES, build_dev_corpus
 from sightread_pipeline.ingest.folk_collections import FolkOpusSpec, collect_beginner_folk_works
-from sightread_pipeline.ingest.full_corpus import DEFAULT_ANCHORS_PATH, DEFAULT_MANIFEST_PATH
+from sightread_pipeline.ingest.full_corpus import (
+    DEFAULT_ANCHORS_PATH,
+    DEFAULT_CHRISTMAS_PATH,
+    DEFAULT_MANIFEST_PATH,
+)
 from sightread_pipeline.ingest.manifest_scores import load_manifest_specs
+from sightread_pipeline.ingest.openhymnal import load_openhymnal_specs, parse_openhymnal_abc
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
 
@@ -180,3 +185,22 @@ def test_manifest_and_anchor_configs_parse_cleanly() -> None:
         rejections=[],
     )
     assert "PianoSightRead Corpus QA Report" in md
+
+
+def test_openhymnal_parser_and_christmas_manifest() -> None:
+    carol_specs = load_openhymnal_specs(DEFAULT_CHRISTMAS_PATH)
+    assert len(carol_specs) >= 15
+    assert any("silent_night" in s.work_id for s in carol_specs)
+
+    sample_abc = """X: 1
+T: Test Carol
+M: 3/4
+L: 1/4
+K: C
+[V: S1] [Q:1/4=96] E G G | F E D | C E G | G3 |]
+[V: S2] C,2 C, | G,,2 G,, | C,2 C, | C,3 |]
+"""
+    score = parse_openhymnal_abc(sample_abc)
+    assert len(list(score.parts)) == 2
+    assert len(list(score.parts[0].recurse().notes)) >= 10
+    assert len(list(score.parts[1].recurse().notes)) >= 6

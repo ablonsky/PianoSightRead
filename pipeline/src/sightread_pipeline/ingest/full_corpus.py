@@ -25,11 +25,13 @@ from sightread_pipeline.event_extractor import extract_score_events
 from sightread_pipeline.ingest.bach_hymns import collect_bach_hymn_works
 from sightread_pipeline.ingest.folk_collections import collect_beginner_folk_works
 from sightread_pipeline.ingest.manifest_scores import collect_manifest_works
+from sightread_pipeline.ingest.openhymnal import collect_openhymnal_works
 from sightread_pipeline.models import ExcerptRecord, WorkRecord
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
 PIPELINE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MANIFEST_PATH = PIPELINE_ROOT / "config" / "sources.json"
+DEFAULT_CHRISTMAS_PATH = PIPELINE_ROOT / "config" / "christmas_carols.json"
 DEFAULT_ANCHORS_PATH = PIPELINE_ROOT / "config" / "calibration_anchors.json"
 DEFAULT_CACHE_DIR = PIPELINE_ROOT / ".cache" / "scores"
 
@@ -177,6 +179,7 @@ def build_full_corpus(
     output_path: Path,
     *,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
+    christmas_path: Path = DEFAULT_CHRISTMAS_PATH,
     anchors_path: Path = DEFAULT_ANCHORS_PATH,
     cache_dir: Path = DEFAULT_CACHE_DIR,
     report_path: Path | None = None,
@@ -189,14 +192,14 @@ def build_full_corpus(
     duplicates_skipped = 0
     rejections: list[tuple[str, str]] = []
 
-    # Generous capacity for Grades 1-3 (beginner + Greensleeves zone), lighter ceiling for Grades 5-8
+    # Generous capacity for Grades 1-4 (beginner, Greensleeves & Christmas carols), light ceiling for 5-8
     grade_caps: dict[int, int] = {
         1: 180,
         2: 140,
-        3: 100,
-        4: 55,
-        5: 30,
-        6: 18,
+        3: 110,
+        4: 80,
+        5: 40,
+        6: 20,
         7: 12,
         8: 10,
     }
@@ -221,6 +224,34 @@ def build_full_corpus(
                 grand_staff=item.grand_staff,
                 max_excerpts=item.max_excerpts,
                 max_full_work_measures=12,
+                seen_hashes=seen_hashes,
+                grade_caps=grade_caps,
+                grade_counts=grade_counts,
+            )
+            duplicates_skipped += dups
+            if w is not None:
+                works.append(w)
+                excerpts.extend(exs)
+
+    # 1b. Public-domain Christmas Carols & Classic Hymns (Open Hymnal Project)
+    if christmas_path.exists():
+        oh_works, oh_rej = collect_openhymnal_works(
+            christmas_path,
+            cache_dir / "openhymnal",
+            allow_download=allow_download,
+        )
+        rejections.extend(oh_rej)
+        for carol in oh_works:
+            w, exs, dups = _process_deduped_work(
+                work_id=carol.work_id,
+                source=carol.source,
+                source_license=carol.source_license,
+                title=carol.title,
+                composer=carol.composer,
+                era=carol.era,
+                grand_staff=carol.grand_staff,
+                max_excerpts=2,
+                max_full_work_measures=16,
                 seen_hashes=seen_hashes,
                 grade_caps=grade_caps,
                 grade_counts=grade_counts,

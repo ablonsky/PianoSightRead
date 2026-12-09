@@ -1,0 +1,124 @@
+{
+  "description": "Curated 100% public-domain Christmas carols & classic hymns from the Open Hymnal Project (Brian J. Dumont).",
+  "openhymnal_works": [
+    {
+      "work_id": "oh_silent_night",
+      "title": "Silent Night (Stille Nacht)",
+      "composer": "Franz Xaver Gruber",
+      "era": "Christmas",
+      "path": "Complete/Silent_Night/Silent_Night-Stille_Nacht.abc"
+    },
+    {
+      "work_id": "oh_away_in_a_manger",
+      "title": "Away in a Manger",
+      "composer": "James Ramsey Murray",
+      "era": "Christmas",
+      "path": "Complete/Away_In_A_Manger/Away_In_A_Manger-Mueller.abc"
+    },
+    {
+      "work_id": "oh_joy_to_the_world",
+      "title": "Joy to the World",
+      "composer": "Lowell Mason (after G.F. Handel)",
+      "era": "Christmas",
+      "path": "Complete/Joy_To_The_World/Joy_To_The_World-Antioch.abc"
+    },
+    {
+      "work_id": "oh_o_come_all_ye_faithful",
+      "title": "O Come, All Ye Faithful (Adeste Fideles)",
+      "composer": "John Francis Wade",
+      "era": "Christmas",
+      "path": "Complete/O_Come_All_Ye_Faithful/O_Come_All_Ye_Faithful-Adeste_Fideles-Portugese_Hymn.abc"
+    },
+    {
+      "work_id": "oh_hark_the_herald",
+      "title": "Hark! The Herald Angels Sing",
+      "composer": "Felix Mendelssohn",
+      "era": "Christmas",
+      "path": "Complete/Hark_The_Herald_Angels_Sing/Hark_The_Herald_Angels_Sing-Mendelssohn.abc"
+    },
+    {
+      "work_id": "oh_angels_we_have_heard",
+      "title": "Angels We Have Heard on High",
+      "composer": "Traditional French Carol",
+      "era": "Christmas",
+      "path": "Complete/Angels_We_Have_Heard_On_High/Angels_We_Have_Heard_On_High-Gloria.abc"
+    },
+    {
+      "work_id": "oh_angels_realms_of_glory",
+      "title": "Angels, From the Realms of Glory",
+      "composer": "Henry Thomas Smart",
+      "era": "Christmas",
+      "path": "Complete/Angels_From_The_Realms_Of_Glory/Angels_From_The_Realms_Of_Glory-Regent_Square.abc"
+    },
+    {
+      "work_id": "oh_the_first_noel",
+      "title": "The First Noel",
+      "composer": "Traditional English Carol",
+      "era": "Christmas",
+      "path": "Complete/The_First_Noel/The_First_Noel-The_First_Noel.abc"
+    },
+    {
+      "work_id": "oh_o_little_town",
+      "title": "O Little Town of Bethlehem",
+      "composer": "Lewis Henry Redner",
+      "era": "Christmas",
+      "path": "Complete/O_Little_Town_Of_Bethlehem/O_Little_Town_Of_Bethlehem-St_Louis.abc"
+    },
+    {
+      "work_id": "oh_midnight_clear",
+      "title": "It Came Upon the Midnight Clear",
+      "composer": "Richard Storrs Willis",
+      "era": "Christmas",
+      "path": "Complete/It_Came_Upon_A_Midnight_Clear/It_Came_Upon_A_Midnight_Clear-Carol.abc"
+    },
+    {
+      "work_id": "oh_god_rest_ye_merry",
+      "title": "God Rest Ye Merry, Gentlemen",
+      "composer": "Traditional English Carol",
+      "era": "Christmas",
+      "path": "Complete/God_Rest_Ye_Merry_Gentlemen/God_Rest_Ye_Merry_Gentlemen-God_Rest_Ye_Merry_Gentlemen.abc"
+    },
+    {
+      "work_id": "oh_lo_how_a_rose",
+      "title": "Lo, How a Rose E'er Blooming",
+      "composer": "Michael Praetorius",
+      "era": "Christmas",
+      "path": "Complete/Lo_How_A_Rose_Eer_Blooming/Lo_How_A_Rose_Eer_Blooming-Es_Ist_Ein_Ros_Entsprungen.abc"
+    },
+    {
+      "work_id": "oh_o_come_emmanuel",
+      "title": "O Come, O Come, Emmanuel",
+      "composer": "Traditional 15th-Century Plainchant",
+      "era": "Christmas",
+      "path": "Complete/O_Come_O_Come_Emmanuel/O_Come_O_Come_Emmanuel-Veni_Emmanuel.abc"
+    },
+    {
+      "work_id": "oh_what_child_is_this",
+      "title": "What Child Is This? (Greensleeves)",
+      "composer": "Traditional English Carol",
+      "era": "Christmas",
+      "path": "Complete/What_Child_Is_This/What_Child_Is_This-Greensleeves.abc"
+    },
+    {
+      "work_id": "oh_heard_the_bells",
+      "title": "I Heard the Bells on Christmas Day",
+      "composer": "John Baptiste Calkin",
+      "era": "Christmas",
+      "path": "Complete/I_Heard_The_Bells_On_Christmas_Day/I_Heard_The_Bells_On_Christmas_Day-Waltham_Calkin.abc"
+    },
+    {
+      "work_id": "oh_good_king_wenceslas",
+      "title": "Good King Wenceslas (Tempus Adest Floridum)",
+      "composer": "Traditional (Piae Cantiones, 1582)",
+      "era": "Christmas",
+      "path": "Complete/Gentle_Mary_Laid_Her_Child/Gentle_Mary_Laid_Her_Child-Tempus_Adest_Floridum.abc"
+    },
+    {
+      "work_id": "oh_amazing_grace",
+      "title": "Amazing Grace (New Britain)",
+      "composer": "Traditional (William Walker, 1835)",
+      "era": "Hymn",
+      "path": "Complete/Amazing_Grace/Amazing_Grace-New_Britain.abc"
+    }
+  ]
+}
