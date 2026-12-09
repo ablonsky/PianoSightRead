@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
+### Core Engine (Rust / WASM)
+- add flexible-voicing ChordReadingSession evaluator for Fake Book mode (`9d59d33`)
+
+### Frontend & Practice UI
+- add separate Chord Reading (Fake Book) mode, OSMD chord/transpose rendering, and Fake Book library (`6693258`)
+
+### Music Pipeline (Python)
+- expand Christmas carols and ingest public-domain Fake Book lead sheets with chord symbols (`56f6f68`)
+
 ## [0.4.0] - 2026-12-09
 
 ### Frontend & Practice UI
