@@ -24,6 +24,10 @@ from sightread_pipeline.db_builder import build_corpus_db, export_score_to_mxl_b
 from sightread_pipeline.event_extractor import extract_score_events
 from sightread_pipeline.ingest.bach_hymns import collect_bach_hymn_works
 from sightread_pipeline.ingest.folk_collections import collect_beginner_folk_works
+from sightread_pipeline.ingest.lead_sheets import (
+    collect_bundled_lead_sheets,
+    collect_nottingham_lead_sheets,
+)
 from sightread_pipeline.ingest.manifest_scores import collect_manifest_works
 from sightread_pipeline.ingest.openhymnal import collect_openhymnal_works
 from sightread_pipeline.models import ExcerptRecord, WorkRecord
@@ -332,7 +336,16 @@ def build_full_corpus(
             works.append(w)
             excerpts.extend(exs)
 
-    db_summary = build_corpus_db(output_path, works, excerpts)
+    # 5. Fake Book / Chord Reading lead sheets (separate table — never mixed with Sight-Reading)
+    lead_sheets = collect_bundled_lead_sheets(limit_nottingham=8)
+    nott_sheets, nott_rej = collect_nottingham_lead_sheets(
+        cache_dir / "nottingham",
+        allow_download=allow_download,
+    )
+    rejections.extend(nott_rej)
+    lead_sheets.extend(nott_sheets)
+
+    db_summary = build_corpus_db(output_path, works, excerpts, lead_sheets=lead_sheets)
     calibration = validate_calibration_anchors(excerpts, anchors_path)
 
     if report_path is not None:

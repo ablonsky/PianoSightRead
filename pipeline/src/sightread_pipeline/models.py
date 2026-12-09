@@ -72,3 +72,39 @@ class ExcerptRecord(BaseModel):
 
     mxl_blob: bytes
     score_events: list[ExpectedNote]
+
+
+class ExpectedChordSpan(BaseModel):
+    """Canonical chord-symbol span for Fake Book / Chord Reading mode."""
+
+    chord_id: str
+    symbol: str
+    measure_index: int = Field(ge=0)
+    onset_beats: float = Field(ge=0.0)
+    duration_beats: float = Field(gt=0.0)
+    root_pc: int = Field(ge=0, le=11)
+    bass_pc: int = Field(ge=0, le=11)
+    chord_pcs: list[int]
+
+
+class LeadSheetRecord(BaseModel):
+    """Fake Book / Chord Reading lead sheet stored separately from sight-reading excerpts."""
+
+    lead_sheet_id: str
+    title: str
+    composer: str
+    era: str | None = None
+    source: str
+    source_license: str
+    measure_count: int = Field(ge=1)
+    key_fifths: int = Field(ge=-7, le=7)
+    mode: str
+    time_sig_num: int = Field(ge=1)
+    time_sig_den: int = Field(ge=1)
+    suggested_bpm: int = Field(ge=40, le=180)
+    difficulty_rating: float = Field(ge=400.0, le=2400.0)
+    grade_band: int = Field(ge=1, le=8)
+    chord_symbols: list[str]
+    mxl_blob: bytes
+    melody_events: list[ExpectedNote]
+    chord_events: list[ExpectedChordSpan]

@@ -114,6 +114,62 @@
       "path": "Complete/Gentle_Mary_Laid_Her_Child/Gentle_Mary_Laid_Her_Child-Tempus_Adest_Floridum.abc"
     },
     {
+      "work_id": "oh_bleak_midwinter",
+      "title": "In the Bleak Midwinter (Cranham)",
+      "composer": "Gustav Holst",
+      "era": "Christmas",
+      "path": "Complete/In_The_Bleak_MidWinter/In_The_Bleak_MidWinter-Cranham.abc"
+    },
+    {
+      "work_id": "oh_from_heaven_above",
+      "title": "From Heaven Above to Earth I Come (Vom Himmel hoch)",
+      "composer": "Martin Luther",
+      "era": "Christmas",
+      "path": "Complete/From_Heaven_Above/From_Heaven_Above-Vom_Himmel_Hoch.abc"
+    },
+    {
+      "work_id": "oh_fathers_love_begotten",
+      "title": "Of the Father's Love Begotten (Divinum Mysterium)",
+      "composer": "Traditional 13th-Century Plainsong",
+      "era": "Christmas",
+      "path": "Complete/Of_The_Fathers_Love_Begotten/Of_The_Fathers_Love_Begotten-Divinum_Mysterium-Corde_Natus.abc"
+    },
+    {
+      "work_id": "oh_savior_of_the_nations",
+      "title": "Savior of the Nations, Come (Nun komm, der Heiden Heiland)",
+      "composer": "Martin Luther / Johann Walter",
+      "era": "Christmas",
+      "path": "Complete/Savior_Of_The_Nations_Come/Savior_Of_The_Nations_Come-Nun_Komm_Der_Heiden_Heiland.abc"
+    },
+    {
+      "work_id": "oh_huron_carol",
+      "title": "The Huron Carol ('Twas in the Moon of Wintertime)",
+      "composer": "Traditional 16th-Century French Carol",
+      "era": "Christmas",
+      "path": "Complete/Twas_In_The_Moon_Of_Wintertime/Twas_In_The_Moon_Of_Wintertime-Huron_Carol-Jesous_Ahatonhia-Une_Jeune_Pucelle.abc"
+    },
+    {
+      "work_id": "oh_judeas_plains",
+      "title": "Far, Far Away on Judea's Plains",
+      "composer": "John Menzies Macfarlane",
+      "era": "Christmas",
+      "path": "Complete/Far_Far_Away_on_Judeas_Plains/Far_Far_Away_on_Judeas_Plains-Far_Far_Away_on_Judeas_Plains.abc"
+    },
+    {
+      "work_id": "oh_puer_nobis",
+      "title": "From Nazareth (Puer Nobis Nascitur)",
+      "composer": "Michael Praetorius",
+      "era": "Christmas",
+      "path": "Complete/From_Nazareth/From_Nazareth-Puer_Nobis_Nascitur.abc"
+    },
+    {
+      "work_id": "oh_star_proclaims",
+      "title": "The Star Proclaims the King Is Here",
+      "composer": "Traditional (1533)",
+      "era": "Christmas",
+      "path": "Complete/The_Star_Proclaims_the_King_Is_Here/The_Star_Proclaims_the_King_Is_Here-Wo_Gott_Zum_Haus_1533.abc"
+    },
+    {
       "work_id": "oh_amazing_grace",
       "title": "Amazing Grace (New Britain)",
       "composer": "Traditional (William Walker, 1835)",

@@ -21,6 +21,7 @@ from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_CHRISTMAS_PATH,
     DEFAULT_MANIFEST_PATH,
 )
+from sightread_pipeline.ingest.lead_sheets import collect_bundled_lead_sheets
 from sightread_pipeline.ingest.manifest_scores import load_manifest_specs
 from sightread_pipeline.ingest.openhymnal import load_openhymnal_specs, parse_openhymnal_abc
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
@@ -204,3 +205,19 @@ K: C
     assert len(list(score.parts)) == 2
     assert len(list(score.parts[0].recurse().notes)) >= 10
     assert len(list(score.parts[1].recurse().notes)) >= 6
+
+
+def test_bundled_lead_sheets_extract_chords_and_harmony_mxl() -> None:
+    sheets = collect_bundled_lead_sheets(limit_nottingham=3)
+    assert len(sheets) >= 3
+    first = sheets[0]
+    assert len(first.chord_events) >= 3
+    assert len(first.melody_events) >= 8
+    assert first.mxl_blob[:2] == b"PK"
+    with zipfile.ZipFile(BytesIO(first.mxl_blob)) as zf:
+        xml_files = [
+            n for n in zf.namelist() if n.endswith((".xml", ".musicxml")) and "container" not in n
+        ]
+        assert xml_files
+        xml_text = zf.read(xml_files[0]).decode("utf-8", errors="ignore")
+        assert "<harmony" in xml_text

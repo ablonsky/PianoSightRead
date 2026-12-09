@@ -9,7 +9,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from music21 import abcFormat, clef, converter, stream
+from music21 import abcFormat, clef, converter, exceptions21, stream
 
 from sightread_pipeline.clean import ScoreValidationError, normalize_to_grand_staff
 
@@ -65,6 +65,8 @@ def parse_openhymnal_abc(raw_text: str) -> stream.Score:
 
     for line in lines[start_idx:]:
         stripped = line.strip()
+        if stripped.startswith("%%begintext"):
+            break
         if not stripped or stripped.startswith(("%", "w:", "W:")):
             continue
         # Strip abcm2ps custom decorations (!sintro!, !eintro!, etc.) and inline comments
@@ -174,6 +176,7 @@ def collect_openhymnal_works(
             ScoreValidationError,
             ValueError,
             abcFormat.ABCHandlerException,
+            exceptions21.Music21Exception,
         ) as exc:
             rejections.append((spec.work_id, str(exc)))
 

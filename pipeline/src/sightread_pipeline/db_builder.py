@@ -11,7 +11,7 @@ from pathlib import Path
 from music21 import stream
 
 from sightread_pipeline import CORPUS_SCHEMA_VERSION
-from sightread_pipeline.models import ExcerptRecord, WorkRecord
+from sightread_pipeline.models import ExcerptRecord, LeadSheetRecord, WorkRecord
 
 SCHEMA_SQL = """
 CREATE TABLE corpus_meta (
@@ -59,6 +59,30 @@ CREATE TABLE excerpts (
 CREATE INDEX idx_excerpts_difficulty ON excerpts(difficulty_rating);
 CREATE INDEX idx_excerpts_grade ON excerpts(grade_band);
 CREATE INDEX idx_excerpts_work ON excerpts(work_id);
+
+CREATE TABLE lead_sheets (
+    lead_sheet_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    composer TEXT NOT NULL,
+    era TEXT,
+    source TEXT NOT NULL,
+    source_license TEXT NOT NULL,
+    measure_count INTEGER NOT NULL,
+    key_fifths INTEGER NOT NULL,
+    mode TEXT NOT NULL,
+    time_sig_num INTEGER NOT NULL,
+    time_sig_den INTEGER NOT NULL,
+    suggested_bpm INTEGER NOT NULL,
+    difficulty_rating REAL NOT NULL,
+    grade_band INTEGER NOT NULL,
+    chord_symbols_json TEXT NOT NULL,
+    mxl_blob BLOB NOT NULL,
+    melody_events_json TEXT NOT NULL,
+    chord_events_json TEXT NOT NULL
+);
+
+CREATE INDEX idx_lead_sheets_difficulty ON lead_sheets(difficulty_rating);
+CREATE INDEX idx_lead_sheets_grade ON lead_sheets(grade_band);
 """
 
 
@@ -74,8 +98,10 @@ def build_corpus_db(
     output_path: Path,
     works: list[WorkRecord],
     excerpts: list[ExcerptRecord],
+    lead_sheets: list[LeadSheetRecord] | None = None,
 ) -> dict[str, object]:
     """Write a fresh read-only corpus.db SQLite file and return a QA summary dict."""
+    active_lead_sheets = lead_sheets or []
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if output_path.exists():
         output_path.unlink()
@@ -93,6 +119,7 @@ def build_corpus_db(
             ("built_at", datetime.now(UTC).isoformat()),
             ("work_count", str(len(works))),
             ("excerpt_count", str(len(excerpts))),
+            ("lead_sheet_count", str(len(active_lead_sheets))),
         ]
         conn.executemany("INSERT INTO corpus_meta (key, value) VALUES (?, ?)", meta_rows)
 
@@ -154,6 +181,41 @@ def build_corpus_db(
             ],
         )
 
+        if active_lead_sheets:
+            conn.executemany(
+                """
+                INSERT INTO lead_sheets (
+                    lead_sheet_id, title, composer, era, source, source_license,
+                    measure_count, key_fifths, mode, time_sig_num, time_sig_den,
+                    suggested_bpm, difficulty_rating, grade_band, chord_symbols_json,
+                    mxl_blob, melody_events_json, chord_events_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        ls.lead_sheet_id,
+                        ls.title,
+                        ls.composer,
+                        ls.era,
+                        ls.source,
+                        ls.source_license,
+                        ls.measure_count,
+                        ls.key_fifths,
+                        ls.mode,
+                        ls.time_sig_num,
+                        ls.time_sig_den,
+                        ls.suggested_bpm,
+                        ls.difficulty_rating,
+                        ls.grade_band,
+                        json.dumps(ls.chord_symbols),
+                        ls.mxl_blob,
+                        json.dumps([ev.model_dump() for ev in ls.melody_events]),
+                        json.dumps([ch.model_dump() for ch in ls.chord_events]),
+                    )
+                    for ls in active_lead_sheets
+                ],
+            )
+
         conn.commit()
     finally:
         conn.close()
@@ -163,5 +225,6 @@ def build_corpus_db(
         "size_kb": round(output_path.stat().st_size / 1024, 1),
         "works": len(works),
         "excerpts": len(excerpts),
+        "lead_sheets": len(active_lead_sheets),
         "grade_distribution": grade_hist,
     }

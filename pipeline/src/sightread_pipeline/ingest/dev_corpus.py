@@ -11,6 +11,7 @@ from sightread_pipeline.analyzer import analyze_excerpt
 from sightread_pipeline.clean import normalize_to_grand_staff
 from sightread_pipeline.db_builder import build_corpus_db, export_score_to_mxl_bytes
 from sightread_pipeline.event_extractor import extract_score_events
+from sightread_pipeline.ingest.lead_sheets import collect_bundled_lead_sheets
 from sightread_pipeline.models import ExcerptRecord, WorkRecord
 from sightread_pipeline.slicer import slice_score_into_excerpts
 
@@ -296,4 +297,5 @@ def build_dev_corpus(output_path: Path) -> dict[str, object]:
         works.append(w)
         excerpts.extend(exs)
 
-    return build_corpus_db(output_path, works, excerpts)
+    lead_sheets = collect_bundled_lead_sheets(limit_nottingham=6)
+    return build_corpus_db(output_path, works, excerpts, lead_sheets=lead_sheets)
