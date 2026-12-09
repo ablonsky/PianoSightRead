@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+### Core Engine (Rust / WASM)
+- alternate single-hand exercises and avoid chaining 1-hand pieces (`3e27614`)
+
+### Frontend & Practice UI
+- add Rating Trend chart, corpus.db loader fallback, MIDI dedup guard, and repertoire stats (`09d6a20`)
+
+### iPad Native / CoreMIDI
+- release CoreBluetooth fallback when CoreMIDI is online to prevent duplicate notes (`5048f06`)
+
+### Music Pipeline (Python)
+- add full lower-grade public-domain corpus builder, LH/RH balance, contour dedup, and authentic tempos (`190a7e5`)
+
+### CI & Releases
+- bundle full lower-grade public-domain corpus.db into iPad IPA builds (`f0757eb`)
+
 ## [0.2.0] - 2026-12-08
 
 ### Core Engine (Rust / WASM)

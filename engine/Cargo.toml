@@ -1,6 +1,6 @@
 [package]
 name = "sightread-engine"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Pure Rust (WASM) core engine for PianoSightRead"
 repository = "https://github.com/ablonsky/PianoSightRead"
