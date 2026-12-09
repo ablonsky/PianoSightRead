@@ -326,6 +326,30 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
             MIDIPortDisconnectSource(inputPort, oldSrc)
             connectedSources.remove(oldSrc)
         }
+
+        releaseBleFallbackIfCoreMidiOnline()
+    }
+
+    private func hasOnlineCoreMidiSource() -> Bool {
+        let sourceCount = MIDIGetNumberOfSources()
+        for idx in 0..<sourceCount {
+            let src = MIDIGetSource(idx)
+            if src != 0 && intProperty(src, kMIDIPropertyOffline) == 0 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func releaseBleFallbackIfCoreMidiOnline() {
+        guard hasOnlineCoreMidiSource(), let ble = activeBlePeripheral else { return }
+        if let ch = activeBleChar, ble.state == .connected {
+            ble.setNotifyValue(false, for: ch)
+        }
+        centralManager?.cancelPeripheralConnection(ble)
+        activeBleChar = nil
+        activeBlePeripheral = nil
+        emitLog("CoreMIDI source online — released CoreBluetooth fallback to prevent duplicate notes")
     }
 
     private func listSources() -> [[String: Any]] {
@@ -475,6 +499,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     }
 
     private func attemptAutoReconnectBle(_ cm: CBCentralManager) {
+        guard !hasOnlineCoreMidiSource() else { return }
         guard activeBlePeripheral == nil || activeBlePeripheral?.state != .connected else { return }
         refreshRetrievedConnectedPeripherals(cm)
 
@@ -606,6 +631,11 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     public func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         if let err = error {
             emitLog("BLE didUpdateValue ERROR: \(err.localizedDescription)")
+            return
+        }
+        // Never double-deliver notes if Apple CoreMIDI already has an online source active
+        if hasOnlineCoreMidiSource() {
+            releaseBleFallbackIfCoreMidiOnline()
             return
         }
         guard let data = characteristic.value, !data.isEmpty else { return }
