@@ -164,6 +164,9 @@ pub struct SelectionConfig {
     pub recent_work_ids: Vec<String>,
     pub recent_composers: Vec<String>,
     pub recent_key_fifths: Vec<i8>,
+    /// Recent hand modes (most recent first): "rh_only", "lh_only", or "two_hands".
+    #[serde(default)]
+    pub recent_hand_modes: Vec<String>,
     /// Deterministic PRNG seed supplied by caller (keeps engine 100% pure).
     pub random_seed: u64,
 }

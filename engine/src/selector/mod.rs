@@ -62,6 +62,25 @@ pub fn select_next_excerpt(
                 variety_mult *= 0.88;
             }
 
+            // Avoid chaining single-hand exercises back-to-back; encourage alternating RH/LH and mixing in two-hand pieces
+            let cand_hand = candidate_hand_mode(&cand.skill_tags);
+            if cand_hand != "two_hands" {
+                let last_hand = config.recent_hand_modes.first().map(String::as_str);
+                let recent_two_single = config.recent_hand_modes.len() >= 2
+                    && config.recent_hand_modes[..2]
+                        .iter()
+                        .all(|m| m == "rh_only" || m == "lh_only");
+
+                if recent_two_single {
+                    variety_mult *= 0.15;
+                } else if last_hand == Some(cand_hand) {
+                    variety_mult *= 0.22;
+                } else if matches!(last_hand, Some("rh_only") | Some("lh_only")) {
+                    // Alternate hands cleanly (e.g. LH right after RH)
+                    variety_mult *= 1.15;
+                }
+            }
+
             let mut weakness_boost = 1.0_f64;
             let mut targets_weakness = false;
             if config.target_weaknesses && !weak_skills.is_empty() {
@@ -114,6 +133,16 @@ pub fn select_next_excerpt(
         score: (chosen.1 * 1000.0).round() / 1000.0,
         reason,
     })
+}
+
+fn candidate_hand_mode(skill_tags: &[String]) -> &'static str {
+    if skill_tags.iter().any(|t| t == "rh_only") {
+        "rh_only"
+    } else if skill_tags.iter().any(|t| t == "lh_only") {
+        "lh_only"
+    } else {
+        "two_hands"
+    }
 }
 
 fn splitmix64_unit(seed: u64) -> f64 {

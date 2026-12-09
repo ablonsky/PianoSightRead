@@ -313,6 +313,7 @@ fn selector_prefers_unseen_and_biases_toward_weak_skills() {
             recent_work_ids: vec![],
             recent_composers: vec![],
             recent_key_fifths: vec![],
+            recent_hand_modes: vec![],
             random_seed: 42,
         },
     )
@@ -332,6 +333,7 @@ fn selector_prefers_unseen_and_biases_toward_weak_skills() {
             recent_work_ids: vec![],
             recent_composers: vec![],
             recent_key_fifths: vec![],
+            recent_hand_modes: vec![],
             random_seed: 42,
         },
     )
@@ -391,4 +393,70 @@ fn tempo_session_lets_final_whole_note_measure_play_out_completely() {
     assert!(!session.tick_rust(3750.0).completed);
     // Right after beat 8.0 + small release grace (~4150ms): completes cleanly!
     assert!(session.tick_rust(4250.0).completed);
+}
+
+#[test]
+fn selector_avoids_chaining_single_hand_pieces_and_alternates_hands() {
+    let profile = UserProfile {
+        rating: 620.0,
+        rating_rd: 95.0,
+        rating_vol: 0.06,
+        attempts_count: 6,
+    };
+
+    let candidates = vec![
+        ExcerptCandidate {
+            excerpt_id: "rh_study".into(),
+            work_id: "w_rh".into(),
+            composer: "Folk A".into(),
+            key_fifths: 0,
+            difficulty_rating: 620.0,
+            skill_tags: vec!["rh_only".into(), "fundamentals".into()],
+            last_played_ms: None,
+        },
+        ExcerptCandidate {
+            excerpt_id: "lh_study".into(),
+            work_id: "w_lh".into(),
+            composer: "Folk B".into(),
+            key_fifths: 1,
+            difficulty_rating: 625.0,
+            skill_tags: vec!["lh_only".into(), "fundamentals".into()],
+            last_played_ms: None,
+        },
+        ExcerptCandidate {
+            excerpt_id: "two_hand_piece".into(),
+            work_id: "w_both".into(),
+            composer: "Petzold".into(),
+            key_fifths: 1,
+            difficulty_rating: 640.0,
+            skill_tags: vec!["fundamentals".into()],
+            last_played_ms: None,
+        },
+    ];
+
+    // After two single-hand studies in a row, selector strongly favors a two-hand piece across seeds
+    let mut two_hand_picks = 0;
+    for seed in 1..=20 {
+        let decision = select_next_excerpt(
+            &profile,
+            &[],
+            &candidates,
+            &SelectionConfig {
+                target_weaknesses: false,
+                recent_work_ids: vec![],
+                recent_composers: vec![],
+                recent_key_fifths: vec![],
+                recent_hand_modes: vec!["rh_only".into(), "lh_only".into()],
+                random_seed: seed,
+            },
+        )
+        .unwrap();
+        if decision.selected_excerpt_id == "two_hand_piece" {
+            two_hand_picks += 1;
+        }
+    }
+    assert!(
+        two_hand_picks >= 14,
+        "expected strong preference for two-hand piece after two 1-hand pieces, got {two_hand_picks}/20"
+    );
 }
