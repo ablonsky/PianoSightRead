@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+### Frontend & Practice UI
+- add Home Music Library browser with search, filters, played badges, and Unrated-first launch (`167db8a`)
+
+### Music Pipeline (Python)
+- ingest 17 public-domain Open Hymnal Christmas carols & hymns and tag Christmas works (`d37b2b5`)
+
 ## [0.3.0] - 2026-12-09
 
 ### Core Engine (Rust / WASM)
