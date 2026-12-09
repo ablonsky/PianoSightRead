@@ -56,6 +56,24 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
+      - name: Set up uv for corpus builder
+        uses: astral-sh/setup-uv@v7
+
+      - name: Attach or build full public-domain corpus.db
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release download corpus-latest -p corpus.db -D frontend/public --clobber 2>/dev/null; then
+            echo "Downloaded prebuilt corpus.db from corpus-latest release."
+          else
+            echo "No corpus-latest release asset found; building full corpus.db from pipeline..."
+            uv sync --directory pipeline --no-dev
+            uv run --directory pipeline sightread-pipeline build-full \
+              --output ../frontend/public/corpus.db \
+              --report .cache/corpus_qa.md
+          fi
+          ls -lh frontend/public/corpus*.db
+
       - name: Build production web bundle
         working-directory: frontend
         run: pnpm build
