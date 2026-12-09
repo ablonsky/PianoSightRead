@@ -5,6 +5,7 @@ pub mod score;
 pub mod selector;
 pub mod types;
 
+use evaluator::chord_reading::ChordReadingEvaluator;
 use evaluator::tempo_guided::TempoGuidedEvaluator;
 use evaluator::wait_mode::WaitModeEvaluator;
 use rating::glicko2::{map_rating_to_grade_band, update_glicko2};
@@ -12,9 +13,10 @@ use rating::skills::update_skill_stats;
 use score::NormalizedScore;
 use tsify::{Ts, Tsify};
 use types::{
-    DecodeMidiResult, EngineInfo, ExcerptScore, FinishRequest, GradeDisplay, LiveFeedbackDelta,
-    MidiInputEvent, SelectionDecision, SelectionRequest, SessionConfig, SessionMode, SessionResult,
-    SkillStat, UserProfile,
+    ChordReadingConfig, ChordReadingResult, DecodeMidiResult, EngineInfo, ExcerptScore,
+    FinishRequest, GradeDisplay, LeadSheetScore, LiveFeedbackDelta, MidiInputEvent,
+    SelectionDecision, SelectionRequest, SessionConfig, SessionMode, SessionResult, SkillStat,
+    UserProfile,
 };
 use wasm_bindgen::prelude::*;
 
@@ -194,6 +196,58 @@ impl PracticeSession {
     pub fn finish(&self, req: Ts<FinishRequest>) -> Result<Ts<SessionResult>, JsError> {
         let req = req.to_rust()?;
         Ok(self.finish_rust(&req.profile, &req.skills).into_ts()?)
+    }
+}
+
+/// Stateful Fake Book / Chord Reading session (completely independent of Sight-Reading Glicko-2).
+#[wasm_bindgen]
+pub struct ChordReadingSession {
+    evaluator: ChordReadingEvaluator,
+}
+
+impl ChordReadingSession {
+    pub fn from_rust(score: LeadSheetScore, config: ChordReadingConfig) -> Self {
+        Self {
+            evaluator: ChordReadingEvaluator::new(score, config),
+        }
+    }
+
+    pub fn push_midi_rust(&mut self, event: MidiInputEvent) -> LiveFeedbackDelta {
+        self.evaluator.push_midi(event)
+    }
+
+    pub fn tick_rust(&mut self, current_ms: f64) -> LiveFeedbackDelta {
+        self.evaluator.tick(current_ms)
+    }
+
+    pub fn finish_rust(&self) -> ChordReadingResult {
+        self.evaluator.finish()
+    }
+}
+
+#[wasm_bindgen]
+impl ChordReadingSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        score: Ts<LeadSheetScore>,
+        config: Ts<ChordReadingConfig>,
+    ) -> Result<ChordReadingSession, JsError> {
+        Ok(Self::from_rust(score.to_rust()?, config.to_rust()?))
+    }
+
+    pub fn push_midi(
+        &mut self,
+        event: Ts<MidiInputEvent>,
+    ) -> Result<Ts<LiveFeedbackDelta>, JsError> {
+        Ok(self.push_midi_rust(event.to_rust()?).into_ts()?)
+    }
+
+    pub fn tick(&mut self, current_ms: f64) -> Result<Ts<LiveFeedbackDelta>, JsError> {
+        Ok(self.tick_rust(current_ms).into_ts()?)
+    }
+
+    pub fn finish(&self) -> Result<Ts<ChordReadingResult>, JsError> {
+        Ok(self.finish_rust().into_ts()?)
     }
 }
 

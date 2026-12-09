@@ -197,3 +197,68 @@ pub struct FinishRequest {
     pub profile: UserProfile,
     pub skills: Vec<SkillStat>,
 }
+
+/// Expected chord symbol span for Fake Book / Chord Reading mode.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct ExpectedChordSpan {
+    pub chord_id: String,
+    pub symbol: String,
+    pub measure_index: u16,
+    pub onset_beats: f64,
+    pub duration_beats: f64,
+    pub root_pc: u8,
+    pub bass_pc: u8,
+    pub chord_pcs: Vec<u8>,
+}
+
+/// Complete Lead Sheet payload passed into ChordReadingSession::new.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct LeadSheetScore {
+    pub lead_sheet_id: String,
+    pub suggested_bpm: u16,
+    #[serde(default)]
+    pub transpose_semitones: i8,
+    pub melody_notes: Vec<ExpectedNote>,
+    pub chords: Vec<ExpectedChordSpan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct ChordReadingConfig {
+    pub bpm: f64,
+    pub live_coloring: bool,
+    pub continuous_metronome: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "snake_case")]
+pub enum ChordGrade {
+    Correct,
+    Partial,
+    Missed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct ChordOutcome {
+    pub chord_id: String,
+    pub symbol: String,
+    pub grade: ChordGrade,
+    pub matched_pcs: Vec<u8>,
+    pub clash_count: u32,
+    pub chord_pcs: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct ChordReadingResult {
+    pub lead_sheet_id: String,
+    pub melody_accuracy: f64,
+    pub chord_accuracy: f64,
+    pub composite_score: f64,
+    pub correct_chords: u32,
+    pub partial_chords: u32,
+    pub missed_chords: u32,
+    pub correct_melody_notes: u32,
+    pub timing_off_melody_notes: u32,
+    pub missed_melody_notes: u32,
+    pub melody_outcomes: Vec<NoteOutcome>,
+    pub chord_outcomes: Vec<ChordOutcome>,
+}

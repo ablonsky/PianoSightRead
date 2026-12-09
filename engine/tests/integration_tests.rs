@@ -1,9 +1,10 @@
 use sightread_engine::selector::select_next_excerpt;
 use sightread_engine::types::{
-    ExcerptCandidate, ExcerptScore, ExpectedNote, MidiInputEvent, MidiKind, NoteGrade,
-    SelectionConfig, SessionConfig, SessionMode, SkillStat, UserProfile,
+    ChordGrade, ChordReadingConfig, ExcerptCandidate, ExcerptScore, ExpectedChordSpan,
+    ExpectedNote, LeadSheetScore, MidiInputEvent, MidiKind, NoteGrade, SelectionConfig,
+    SessionConfig, SessionMode, SkillStat, UserProfile,
 };
-use sightread_engine::PracticeSession;
+use sightread_engine::{ChordReadingSession, PracticeSession};
 
 fn sample_score() -> ExcerptScore {
     // 2-bar C-major RH+LH excerpt at 120 BPM (500ms per beat)
@@ -459,4 +460,129 @@ fn selector_avoids_chaining_single_hand_pieces_and_alternates_hands() {
         two_hand_picks >= 14,
         "expected strong preference for two-hand piece after two 1-hand pieces, got {two_hand_picks}/20"
     );
+}
+
+#[test]
+fn chord_reading_accepts_waltz_broken_chords_inversions_and_transposition() {
+    // 2-bar waltz in C major: Bar 0 = C (C-E-G), Bar 1 = G7 (G-B-D-F)
+    let lead_sheet = LeadSheetScore {
+        lead_sheet_id: "test_waltz".into(),
+        suggested_bpm: 120,
+        transpose_semitones: 0,
+        melody_notes: vec![
+            ExpectedNote {
+                note_id: "m0_s1_b0_p64".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 64, // E4
+                onset_beats: 0.0,
+                duration_beats: 2.0,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+            ExpectedNote {
+                note_id: "m0_s1_b960_p67".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 67, // G4
+                onset_beats: 2.0,
+                duration_beats: 1.0,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+            ExpectedNote {
+                note_id: "m1_s1_b0_p65".into(),
+                measure_index: 1,
+                staff: 1,
+                midi_pitch: 65, // F4
+                onset_beats: 3.0,
+                duration_beats: 3.0,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+        ],
+        chords: vec![
+            ExpectedChordSpan {
+                chord_id: "c0_m0_b0".into(),
+                symbol: "C".into(),
+                measure_index: 0,
+                onset_beats: 0.0,
+                duration_beats: 3.0,
+                root_pc: 0,
+                bass_pc: 0,
+                chord_pcs: vec![0, 4, 7],
+            },
+            ExpectedChordSpan {
+                chord_id: "c1_m1_b0".into(),
+                symbol: "G7".into(),
+                measure_index: 1,
+                onset_beats: 3.0,
+                duration_beats: 3.0,
+                root_pc: 7,
+                bass_pc: 7,
+                chord_pcs: vec![7, 11, 2, 5],
+            },
+        ],
+    };
+
+    let mut session = ChordReadingSession::from_rust(
+        lead_sheet.clone(),
+        ChordReadingConfig {
+            bpm: 120.0,
+            live_coloring: true,
+            continuous_metronome: true,
+        },
+    );
+
+    // Bar 0 (0..1500ms): RH melody E4(0ms), G4(1000ms) + LH waltz oom-pah-pah C3(0ms), E3+G3(500ms, 1000ms)
+    // Bar 1 (1500..3000ms): RH melody F4(1500ms) + LH inverted shell voicing B2(1500ms) + F3(2000ms)
+    for ev in [
+        note_on(48, 0.0),    // C3 bass
+        note_on(64, 5.0),    // E4 melody
+        note_on(52, 500.0),  // E3 waltz beat 2
+        note_on(55, 505.0),  // G3 waltz beat 2
+        note_on(67, 1000.0), // G4 melody
+        note_on(52, 1005.0), // E3 waltz beat 3
+        note_on(47, 1500.0), // B2 (3rd of G7, inverted!)
+        note_on(65, 1505.0), // F4 melody
+        note_on(53, 2000.0), // F3 (7th of G7, broken!)
+    ] {
+        session.push_midi_rust(ev);
+    }
+
+    let res = session.finish_rust();
+    assert_eq!(res.correct_chords, 2);
+    assert_eq!(res.missed_chords, 0);
+    assert_eq!(res.correct_melody_notes, 3);
+    assert_eq!(res.chord_outcomes[0].grade, ChordGrade::Correct);
+    assert_eq!(res.chord_outcomes[1].grade, ChordGrade::Correct);
+    assert!(res.composite_score >= 0.99);
+
+    // Verify transposition (+2 semitones: C -> D, G7 -> A7)
+    let mut transposed = lead_sheet;
+    transposed.transpose_semitones = 2;
+    let mut t_session = ChordReadingSession::from_rust(
+        transposed,
+        ChordReadingConfig {
+            bpm: 120.0,
+            live_coloring: false,
+            continuous_metronome: true,
+        },
+    );
+    for ev in [
+        note_on(50, 0.0),    // D3
+        note_on(54, 10.0),   // F#3
+        note_on(66, 5.0),    // F#4 melody (+2)
+        note_on(69, 1000.0), // A4 melody (+2)
+        note_on(67, 1500.0), // G4 melody (+2)
+        // Wrong chord in bar 1 (C major instead of A7 -> clashes)
+        note_on(48, 1505.0),
+        note_on(51, 1510.0),
+    ] {
+        t_session.push_midi_rust(ev);
+    }
+    let t_res = t_session.finish_rust();
+    assert_eq!(t_res.correct_melody_notes, 3);
+    assert_eq!(t_res.chord_outcomes[0].grade, ChordGrade::Correct);
+    assert_eq!(t_res.chord_outcomes[1].grade, ChordGrade::Missed);
 }
