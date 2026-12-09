@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
+### Frontend & Practice UI
+- add 4-Voice Chorale badge in Library and Stats and allow GPL-3.0 source provenance (`57a1e2b`)
+
+### Music Pipeline (Python)
+- fix 4-voice SATB polyphony grading and add 84 two-hand Grade 1-3 piano works (Beyer, Czerny, Burgmuller, easy Christmas) (`c9bc435`)
+
+### Maintenance
+- switch repository license to GNU GPL-3.0 (`bfa1634`)
+
 ## [0.5.0] - 2026-12-09
 
 ### Core Engine (Rust / WASM)
