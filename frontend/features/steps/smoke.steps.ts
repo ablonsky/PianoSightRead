@@ -244,3 +244,26 @@ Then('the played piece shows a Played badge', async ({ page }) => {
   await expect(page.getByTestId('played-badge').first()).toBeVisible();
   await expect(page.getByTestId('played-badge').first()).toContainText('Played');
 });
+
+When('I open Chord Reading mode from the Home screen', async ({ page }) => {
+  await page.getByTestId('home-chord-reading-btn').click();
+  await expect(page.getByTestId('chord-reading-screen')).toBeVisible();
+});
+
+Then('a Fake Book lead sheet renders an SVG chart', async ({ page }) => {
+  await expect(page.getByTestId('chord-sheet-title')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('[data-testid="osmd-container"] svg').first()).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
+When('I simulate a broken-chord Fake Book run', async ({ page }) => {
+  await page.getByTestId('chord-sim-run-btn').click();
+});
+
+Then('the Chord Reading review displays melody and chord accuracy pills', async ({ page }) => {
+  await expect(page.getByTestId('chord-review-drawer')).toBeVisible();
+  await expect(page.getByTestId('chord-review-melody')).toContainText('%');
+  await expect(page.getByTestId('chord-review-chords')).toContainText('%');
+  await expect(page.getByTestId('chord-outcome-strip')).toBeVisible();
+});

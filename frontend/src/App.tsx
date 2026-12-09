@@ -4,6 +4,7 @@ import { ReviewDrawer } from './components/ReviewDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { SheetMusicView } from './components/SheetMusicView';
 import { StatsModal } from './components/StatsModal';
+import { ChordReadingScreen } from './screens/ChordReadingScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { midiPitchToName, usePracticeSession } from './state/usePracticeSession';
@@ -52,7 +53,7 @@ function formatKey(fifths: number, mode: string): string {
 
 export function App() {
   const ps = usePracticeSession();
-  const [screen, setScreen] = useState<'home' | 'library' | 'practice'>('home');
+  const [screen, setScreen] = useState<'home' | 'library' | 'practice' | 'chord_reading'>('home');
   const [launchedFromLibrary, setLaunchedFromLibrary] = useState(false);
   const [mappedNoteIds, setMappedNoteIds] = useState<string[]>([]);
   const [showStats, setShowStats] = useState(false);
@@ -96,6 +97,12 @@ export function App() {
     setScreen('library');
   }
 
+  function handleOpenChordReading() {
+    ps.stopAndReturnToPreview();
+    setLaunchedFromLibrary(false);
+    setScreen('chord_reading');
+  }
+
   return (
     <>
       {screen === 'home' ? (
@@ -109,11 +116,13 @@ export function App() {
           connectedPiano={connectedPiano}
           corpusLabel={ps.corpusLabel}
           excerptCount={ps.allExcerpts.length}
+          leadSheetCount={ps.allLeadSheets.length}
           unseenInBandCount={ps.unseenInBandCount}
           targetWeaknesses={ps.settings.targetWeaknesses}
           ready={ps.phase !== 'LOADING' && ps.activeExcerpt !== null}
           onStartPractice={handleStartAdaptivePractice}
           onOpenLibrary={handleOpenLibrary}
+          onOpenChordReading={handleOpenChordReading}
           onOpenStats={() => setShowStats(true)}
           onOpenSettings={() => setShowSettings(true)}
         />
@@ -124,6 +133,21 @@ export function App() {
           corpusLabel={ps.corpusLabel}
           connectedPiano={connectedPiano}
           onSelectExcerpt={handleSelectFromLibrary}
+          onGoHome={handleGoHome}
+          onOpenSettings={() => setShowSettings(true)}
+        />
+      ) : screen === 'chord_reading' ? (
+        <ChordReadingScreen
+          leadSheets={ps.allLeadSheets}
+          playSummaries={ps.leadSheetPlaySummaries}
+          connectedPiano={connectedPiano}
+          liveColoring={ps.settings.liveColoring}
+          continuousMetronome={ps.settings.continuousMetronome}
+          loadLeadSheetDetail={ps.loadLeadSheetDetail}
+          saveLeadSheetResult={ps.saveLeadSheetResult}
+          subscribeRawMidi={ps.subscribeRawMidi}
+          startMetronomeCountIn={ps.startMetronomeCountIn}
+          stopMetronome={ps.stopMetronome}
           onGoHome={handleGoHome}
           onOpenSettings={() => setShowSettings(true)}
         />

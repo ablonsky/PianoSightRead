@@ -50,6 +50,21 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS lead_sheet_attempts (
+    attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_sheet_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    composer TEXT NOT NULL,
+    played_at TEXT NOT NULL,
+    played_at_ms REAL NOT NULL,
+    transpose_semitones INTEGER NOT NULL DEFAULT 0,
+    melody_accuracy REAL NOT NULL,
+    chord_accuracy REAL NOT NULL,
+    composite_score REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ls_attempts_id ON lead_sheet_attempts(lead_sheet_id);
 `;
 
 export interface UserSettings {
@@ -93,6 +108,23 @@ export interface ExcerptPlaySummary {
   lastPlayedMs: number;
 }
 
+export interface LeadSheetPlaySummary {
+  leadSheetId: string;
+  playCount: number;
+  bestScore: number;
+  lastPlayedMs: number;
+}
+
+export interface SaveLeadSheetAttemptInput {
+  leadSheetId: string;
+  title: string;
+  composer: string;
+  transposeSemitones: number;
+  melodyAccuracy: number;
+  chordAccuracy: number;
+  compositeScore: number;
+}
+
 export interface SaveAttemptInput {
   result: SessionResult;
   workId: string;
@@ -111,6 +143,8 @@ export interface UserRepo {
   saveAttempt(input: SaveAttemptInput): Promise<void>;
   getSeenExcerptTimestamps(): Promise<Record<string, number>>;
   getExcerptPlaySummaries(): Promise<Record<string, ExcerptPlaySummary>>;
+  saveLeadSheetAttempt(input: SaveLeadSheetAttemptInput): Promise<void>;
+  getLeadSheetPlaySummaries(): Promise<Record<string, LeadSheetPlaySummary>>;
   getRecentAttempts(limit?: number): Promise<AttemptRecord[]>;
   resetCalibration(startingRating?: number): Promise<UserProfile>;
   close(): void;
@@ -372,6 +406,56 @@ class WebSqlUserRepo implements UserRepo {
         const id = String(row.excerpt_id);
         out[id] = {
           excerptId: id,
+          playCount: Number(row.play_count),
+          bestScore: Number(row.best_score),
+          lastPlayedMs: Number(row.last_ms),
+        };
+      }
+    } finally {
+      stmt.free();
+    }
+    return out;
+  }
+
+  async saveLeadSheetAttempt(input: SaveLeadSheetAttemptInput): Promise<void> {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    this.db.run(
+      `INSERT INTO lead_sheet_attempts (
+        lead_sheet_id, title, composer, played_at, played_at_ms,
+        transpose_semitones, melody_accuracy, chord_accuracy, composite_score
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.leadSheetId,
+        input.title,
+        input.composer,
+        nowIso,
+        nowMs,
+        input.transposeSemitones,
+        input.melodyAccuracy,
+        input.chordAccuracy,
+        input.compositeScore,
+      ],
+    );
+    this.flush();
+  }
+
+  async getLeadSheetPlaySummaries(): Promise<Record<string, LeadSheetPlaySummary>> {
+    const stmt = this.db.prepare(
+      `SELECT lead_sheet_id,
+              COUNT(*) AS play_count,
+              MAX(composite_score) AS best_score,
+              MAX(played_at_ms) AS last_ms
+       FROM lead_sheet_attempts
+       GROUP BY lead_sheet_id`,
+    );
+    const out: Record<string, LeadSheetPlaySummary> = {};
+    try {
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        const id = String(row.lead_sheet_id);
+        out[id] = {
+          leadSheetId: id,
           playCount: Number(row.play_count),
           bestScore: Number(row.best_score),
           lastPlayedMs: Number(row.last_ms),

@@ -1,4 +1,8 @@
-import { OpenSheetMusicDisplay, type VexFlowGraphicalNote } from 'opensheetmusicdisplay';
+import {
+  OpenSheetMusicDisplay,
+  TransposeCalculator,
+  type VexFlowGraphicalNote,
+} from 'opensheetmusicdisplay';
 import {
   GRADE_HEX_COLORS,
   type NoteGradeColor,
@@ -33,6 +37,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
   private readonly container: HTMLElement;
   private noteMap = new Map<string, VexFlowGraphicalNote[]>();
   private activeGrades: Record<string, NoteGradeColor> = {};
+  private activeTranspose = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -51,9 +56,12 @@ export class OsmdSheetRenderer implements SheetRenderer {
       followCursor: false,
     });
 
+    this.osmd.TransposeCalculator = new TransposeCalculator();
     this.osmd.EngravingRules.FixedMeasureWidth = true;
     this.osmd.EngravingRules.StretchLastSystemLine = true;
     this.osmd.EngravingRules.RenderXMeasuresPerLineAkaSystem = 4;
+    this.osmd.EngravingRules.ChordSymbolYAlignment = true;
+    this.osmd.EngravingRules.ChordSymbolYAlignmentScope = 'measure';
 
     // Re-index and re-apply note colors whenever OSMD re-renders (e.g., on window resize)
     this.osmd.OnRender = () => {
@@ -64,9 +72,14 @@ export class OsmdSheetRenderer implements SheetRenderer {
     };
   }
 
-  async loadMxl(mxlBlob: Uint8Array, measureCount = 8): Promise<RenderSummary> {
+  async loadMxl(
+    mxlBlob: Uint8Array,
+    measureCount = 8,
+    transposeSemitones = 0,
+  ): Promise<RenderSummary> {
     this.activeGrades = {};
     this.noteMap.clear();
+    this.activeTranspose = transposeSemitones;
 
     const copy = new Uint8Array(mxlBlob);
     const blob = new Blob([copy.buffer], {
@@ -78,7 +91,15 @@ export class OsmdSheetRenderer implements SheetRenderer {
     this.osmd.EngravingRules.StretchLastSystemLine = true;
     this.osmd.EngravingRules.RenderXMeasuresPerLineAkaSystem =
       measureCount >= 4 ? 4 : Math.max(1, measureCount);
+    this.osmd.EngravingRules.ChordSymbolYAlignment = true;
+    this.osmd.EngravingRules.ChordSymbolYAlignmentScope = 'measure';
+    if (this.osmd.Sheet) {
+      this.osmd.Sheet.Transpose = transposeSemitones;
+    }
     this.osmd.Zoom = computeZoomForExcerpt(measureCount, this.container.clientHeight);
+    if (transposeSemitones !== 0) {
+      this.osmd.updateGraphic();
+    }
     this.osmd.render();
 
     return {
@@ -134,9 +155,11 @@ export class OsmdSheetRenderer implements SheetRenderer {
             for (const gNote of gve.notes) {
               const src = gNote.sourceNote;
               if (!src || src.isRest()) continue;
-              // OSMD Note.halfTone has C4 = 48 while MIDI C4 = 60 (+12 offset)
-              const midiPitch = src.halfTone + 12;
-              const noteId = makeNoteId(mIdx, staffNum, onsetQuarters, midiPitch);
+              // OSMD Note.halfTone has C4 = 48 while MIDI C4 = 60 (+12 offset);
+              // normalize back to source concert pitch if Sheet.Transpose shifted halfTone.
+              const rawMidi = src.halfTone + 12;
+              const concertMidi = rawMidi - this.activeTranspose;
+              const noteId = makeNoteId(mIdx, staffNum, onsetQuarters, concertMidi);
 
               const vfNote = gNote as VexFlowGraphicalNote;
               const existing = this.noteMap.get(noteId);

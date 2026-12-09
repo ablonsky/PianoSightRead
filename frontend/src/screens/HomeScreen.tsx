@@ -13,11 +13,13 @@ export interface HomeScreenProps {
   connectedPiano: MidiDeviceInfo | null;
   corpusLabel: string;
   excerptCount: number;
+  leadSheetCount: number;
   unseenInBandCount: number;
   targetWeaknesses: boolean;
   ready: boolean;
   onStartPractice: () => void;
   onOpenLibrary: () => void;
+  onOpenChordReading: () => void;
   onOpenStats: () => void;
   onOpenSettings: () => void;
 }
@@ -32,11 +34,13 @@ export function HomeScreen({
   connectedPiano,
   corpusLabel,
   excerptCount,
+  leadSheetCount,
   unseenInBandCount,
   targetWeaknesses,
   ready,
   onStartPractice,
   onOpenLibrary,
+  onOpenChordReading,
   onOpenStats,
   onOpenSettings,
 }: HomeScreenProps) {
@@ -115,6 +119,15 @@ export function HomeScreen({
               onClick={onOpenLibrary}
             >
               Browse Library ({excerptCount})
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-lg"
+              data-testid="home-chord-reading-btn"
+              disabled={!ready || leadSheetCount === 0}
+              onClick={onOpenChordReading}
+            >
+              Chord Reading ({leadSheetCount})
             </button>
             <button
               type="button"

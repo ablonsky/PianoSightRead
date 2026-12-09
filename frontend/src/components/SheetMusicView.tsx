@@ -6,6 +6,7 @@ export interface SheetMusicViewProps {
   mxlBlob: Uint8Array | null;
   measureCount: number;
   noteGrades: Record<string, NoteGradeColor>;
+  transposeSemitones?: number;
   onRendered?: (mappedNoteIds: string[]) => void;
 }
 
@@ -13,6 +14,7 @@ export function SheetMusicView({
   mxlBlob,
   measureCount,
   noteGrades,
+  transposeSemitones = 0,
   onRendered,
 }: SheetMusicViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -40,7 +42,7 @@ export function SheetMusicView({
     setRenderError(null);
 
     renderer
-      .loadMxl(mxlBlob, measureCount)
+      .loadMxl(mxlBlob, measureCount, transposeSemitones)
       .then((summary) => {
         if (cancelled) return;
         setIsLoading(false);
@@ -55,7 +57,7 @@ export function SheetMusicView({
     return () => {
       cancelled = true;
     };
-  }, [mxlBlob, measureCount, onRendered]);
+  }, [mxlBlob, measureCount, transposeSemitones, onRendered]);
 
   useEffect(() => {
     const renderer = rendererRef.current;

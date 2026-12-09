@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WebAudioMetronome } from '../adapters/audio/metronome';
 import { WebAudioPianoSynth } from '../adapters/audio/synth';
-import type { CorpusRepo, ExcerptDetail, ExcerptSummary } from '../adapters/db/types';
+import type {
+  CorpusRepo,
+  ExcerptDetail,
+  ExcerptSummary,
+  LeadSheetDetail,
+  LeadSheetSummary,
+} from '../adapters/db/types';
 import {
   DEFAULT_SETTINGS,
   openWebUserRepo,
   type AttemptRecord,
   type ExcerptPlaySummary,
+  type LeadSheetPlaySummary,
+  type SaveLeadSheetAttemptInput,
   type UserRepo,
   type UserSettings,
 } from '../adapters/db/userDb';
@@ -103,10 +111,15 @@ export function usePracticeSession() {
   const [recentAttempts, setRecentAttempts] = useState<AttemptRecord[]>([]);
 
   const [allExcerpts, setAllExcerpts] = useState<ExcerptSummary[]>([]);
+  const [allLeadSheets, setAllLeadSheets] = useState<LeadSheetSummary[]>([]);
   const [corpusLabel, setCorpusLabel] = useState<string>('Corpus');
   const [seenExcerptIds, setSeenExcerptIds] = useState<string[]>([]);
   const [playSummaries, setPlaySummaries] = useState<Record<string, ExcerptPlaySummary>>({});
+  const [leadSheetPlaySummaries, setLeadSheetPlaySummaries] = useState<
+    Record<string, LeadSheetPlaySummary>
+  >({});
   const [activeExcerpt, setActiveExcerpt] = useState<ExcerptDetail | null>(null);
+  const externalMidiListenersRef = useRef<Set<(event: MidiInputEvent) => void>>(new Set());
   const [selectionDecision, setSelectionDecision] = useState<SelectionDecision | null>(null);
   const [preloadedNext, setPreloadedNext] = useState<PreloadedExcerpt | null>(null);
 
@@ -272,6 +285,10 @@ export function usePracticeSession() {
         setLastPlayedNote(`${midiPitchToName(event.midi_pitch)} (vel ${event.velocity})`);
       }
 
+      for (const listener of externalMidiListenersRef.current) {
+        listener(event);
+      }
+
       const currentPhase = phaseRef.current;
       const session = sessionRef.current;
       if (!session || (currentPhase !== 'PLAYING' && currentPhase !== 'WAIT_MODE')) {
@@ -380,24 +397,37 @@ export function usePracticeSession() {
           throw new Error(`Schema mismatch: DB v${dbSchema} != Engine v${info.corpus_schema_version}`);
         }
 
-        const [summaries, userProfile, userSkills, userSettings, recents, seenMap, playSum] =
-          await Promise.all([
-            corpus.listExcerpts(),
-            userRepo.getProfile(),
-            userRepo.getSkillStats(),
-            userRepo.getSettings(),
-            userRepo.getRecentAttempts(30),
-            userRepo.getSeenExcerptTimestamps(),
-            userRepo.getExcerptPlaySummaries(),
-          ]);
+        const [
+          summaries,
+          leadSheets,
+          userProfile,
+          userSkills,
+          userSettings,
+          recents,
+          seenMap,
+          playSum,
+          lsPlaySum,
+        ] = await Promise.all([
+          corpus.listExcerpts(),
+          corpus.listLeadSheets(),
+          userRepo.getProfile(),
+          userRepo.getSkillStats(),
+          userRepo.getSettings(),
+          userRepo.getRecentAttempts(30),
+          userRepo.getSeenExcerptTimestamps(),
+          userRepo.getExcerptPlaySummaries(),
+          userRepo.getLeadSheetPlaySummaries(),
+        ]);
 
         if (!active) return;
         allExcerptsRef.current = summaries;
         setEngineInfo(info);
         setCorpusLabel(loadedLabel);
         setAllExcerpts(summaries);
+        setAllLeadSheets(leadSheets);
         setSeenExcerptIds(Object.keys(seenMap));
         setPlaySummaries(playSum);
+        setLeadSheetPlaySummaries(lsPlaySum);
         setProfile(userProfile);
         setSkills(userSkills);
         setSettings(userSettings);
@@ -835,6 +865,47 @@ export function usePracticeSession() {
     mockMidiRef.current?.emitNoteOn(midiPitch, 84, performance.now());
   }, []);
 
+  const loadLeadSheetDetail = useCallback(async (leadSheetId: string): Promise<LeadSheetDetail | null> => {
+    const corpus = corpusRef.current;
+    if (!corpus) return null;
+    return corpus.getLeadSheet(leadSheetId);
+  }, []);
+
+  const saveLeadSheetResult = useCallback(async (input: SaveLeadSheetAttemptInput): Promise<void> => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) return;
+    await userRepo.saveLeadSheetAttempt(input);
+    const nextSummaries = await userRepo.getLeadSheetPlaySummaries();
+    setLeadSheetPlaySummaries(nextSummaries);
+  }, []);
+
+  const subscribeRawMidi = useCallback((listener: (event: MidiInputEvent) => void): (() => void) => {
+    externalMidiListenersRef.current.add(listener);
+    return () => {
+      externalMidiListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const startMetronomeCountIn = useCallback(
+    (opts: {
+      bpm: number;
+      beatsPerBar: number;
+      continuousAfterCountIn: boolean;
+      onBeat: (beatNum: number, isCountIn: boolean) => void;
+      onPlayStart: (startPerfMs: number) => void;
+    }) => {
+      metronomeRef.current?.startCountIn({
+        ...opts,
+        volume: settingsRef.current.metronomeVolume,
+      });
+    },
+    [],
+  );
+
+  const stopMetronome = useCallback(() => {
+    metronomeRef.current?.stop();
+  }, []);
+
   const userGrade: GradeDisplay | null = engineInfo ? getGradeBand(profile.rating) : null;
   const seenSet = new Set(seenExcerptIds);
   const unseenInBandCount = userGrade
@@ -850,6 +921,8 @@ export function usePracticeSession() {
     corpusLabel,
     unseenInBandCount,
     playSummaries,
+    allLeadSheets,
+    leadSheetPlaySummaries,
     profile,
     userGrade,
     skills,
@@ -891,5 +964,10 @@ export function usePracticeSession() {
     scanBleMidi,
     connectBlePeripheral,
     clearMidiLogs,
+    loadLeadSheetDetail,
+    saveLeadSheetResult,
+    subscribeRawMidi,
+    startMetronomeCountIn,
+    stopMetronome,
   };
 }

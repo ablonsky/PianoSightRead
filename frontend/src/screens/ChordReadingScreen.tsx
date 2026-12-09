@@ -1,0 +1,722 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { LeadSheetDetail, LeadSheetSummary } from '../adapters/db/types';
+import type { LeadSheetPlaySummary, SaveLeadSheetAttemptInput } from '../adapters/db/userDb';
+import {
+  createChordReadingSession,
+  type ChordGrade,
+  type ChordReadingResult,
+  type ChordReadingSessionHandle,
+  type MidiInputEvent,
+  type NoteGrade,
+} from '../adapters/engine';
+import type { MidiDeviceInfo } from '../adapters/midi/types';
+import { SheetMusicView } from '../components/SheetMusicView';
+import type { NoteGradeColor } from '../renderer/types';
+
+export interface ChordReadingScreenProps {
+  leadSheets: LeadSheetSummary[];
+  playSummaries: Record<string, LeadSheetPlaySummary>;
+  connectedPiano: MidiDeviceInfo | null;
+  liveColoring: boolean;
+  continuousMetronome: boolean;
+  loadLeadSheetDetail: (id: string) => Promise<LeadSheetDetail | null>;
+  saveLeadSheetResult: (input: SaveLeadSheetAttemptInput) => Promise<void>;
+  subscribeRawMidi: (listener: (event: MidiInputEvent) => void) => () => void;
+  startMetronomeCountIn: (opts: {
+    bpm: number;
+    beatsPerBar: number;
+    continuousAfterCountIn: boolean;
+    onBeat: (beatNum: number, isCountIn: boolean) => void;
+    onPlayStart: (startPerfMs: number) => void;
+  }) => void;
+  stopMetronome: () => void;
+  onGoHome: () => void;
+  onOpenSettings: () => void;
+}
+
+type ChordPhase = 'PREVIEW' | 'COUNT_IN' | 'PLAYING' | 'REVIEW';
+
+const PC_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+function formatPitchClasses(pcs: number[]): string {
+  return pcs.map((pc) => PC_NAMES[((pc % 12) + 12) % 12]).join('–');
+}
+
+function noteGradeToColor(grade: NoteGrade): NoteGradeColor {
+  if (grade === 'correct') return 'correct';
+  if (grade === 'timing_off') return 'timing_off';
+  return 'missed';
+}
+
+function chordGradeBadgeClass(grade: ChordGrade): string {
+  if (grade === 'correct') return 'chord-pill-correct';
+  if (grade === 'partial') return 'chord-pill-partial';
+  return 'chord-pill-missed';
+}
+
+function formatKey(fifths: number, mode: string): string {
+  const majors = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
+  const minors = ['Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#'];
+  const idx = Math.max(0, Math.min(14, fifths + 7));
+  return mode === 'minor' ? `${minors[idx]} Min` : `${majors[idx]} Maj`;
+}
+
+export function ChordReadingScreen({
+  leadSheets,
+  playSummaries,
+  connectedPiano,
+  liveColoring,
+  continuousMetronome,
+  loadLeadSheetDetail,
+  saveLeadSheetResult,
+  subscribeRawMidi,
+  startMetronomeCountIn,
+  stopMetronome,
+  onGoHome,
+  onOpenSettings,
+}: ChordReadingScreenProps) {
+  const [subView, setSubView] = useState<'practice' | 'library'>('practice');
+  const [activeSheet, setActiveSheet] = useState<LeadSheetDetail | null>(null);
+  const [phase, setPhase] = useState<ChordPhase>('PREVIEW');
+  const [countInBeat, setCountInBeat] = useState<number>(0);
+  const [transpose, setTranspose] = useState<number>(0);
+  const [noteGrades, setNoteGrades] = useState<Record<string, NoteGradeColor>>({});
+  const [lastResult, setLastResult] = useState<ChordReadingResult | null>(null);
+
+  // Fake Book Library filters
+  const [search, setSearch] = useState('');
+  const [eraFilter, setEraFilter] = useState<'all' | 'christmas'>('all');
+  const [playedFilter, setPlayedFilter] = useState<'all' | 'unplayed' | 'played'>('all');
+
+  const sessionRef = useRef<ChordReadingSessionHandle | null>(null);
+  const tickRef = useRef<number | null>(null);
+  const playStartPerfMsRef = useRef<number>(0);
+  const phaseRef = useRef<ChordPhase>('PREVIEW');
+  phaseRef.current = phase;
+  const activeSheetRef = useRef<LeadSheetDetail | null>(null);
+  activeSheetRef.current = activeSheet;
+  const transposeRef = useRef<number>(0);
+  transposeRef.current = transpose;
+
+  const stopPlayback = useCallback(() => {
+    stopMetronome();
+    if (tickRef.current !== null) {
+      window.clearInterval(tickRef.current);
+      tickRef.current = null;
+    }
+    if (sessionRef.current) {
+      sessionRef.current.free();
+      sessionRef.current = null;
+    }
+  }, [stopMetronome]);
+
+  const openLeadSheet = useCallback(
+    async (id: string) => {
+      stopPlayback();
+      setNoteGrades({});
+      setLastResult(null);
+      setCountInBeat(0);
+      setTranspose(0);
+      setPhase('PREVIEW');
+      const detail = await loadLeadSheetDetail(id);
+      if (detail) {
+        setActiveSheet(detail);
+        setSubView('practice');
+      }
+    },
+    [loadLeadSheetDetail, stopPlayback],
+  );
+
+  // Auto-load the first unseen lead sheet on entry
+  useEffect(() => {
+    if (activeSheet || leadSheets.length === 0) return;
+    const firstUnseen = leadSheets.find((ls) => !playSummaries[ls.leadSheetId]) ?? leadSheets[0];
+    void openLeadSheet(firstUnseen.leadSheetId);
+  }, [activeSheet, leadSheets, openLeadSheet, playSummaries]);
+
+  useEffect(() => {
+    return () => {
+      stopPlayback();
+    };
+  }, [stopPlayback]);
+
+  const finalizeChordSession = useCallback(async () => {
+    const session = sessionRef.current;
+    const sheet = activeSheetRef.current;
+    if (!session || !sheet) return;
+
+    const result = session.finish();
+    stopPlayback();
+
+    const grades: Record<string, NoteGradeColor> = {};
+    for (const outcome of result.melody_outcomes) {
+      grades[outcome.note_id] = noteGradeToColor(outcome.grade);
+    }
+    setNoteGrades(grades);
+    setLastResult(result);
+    setPhase('REVIEW');
+
+    await saveLeadSheetResult({
+      leadSheetId: sheet.leadSheetId,
+      title: sheet.title,
+      composer: sheet.composer,
+      transposeSemitones: transposeRef.current,
+      melodyAccuracy: result.melody_accuracy,
+      chordAccuracy: result.chord_accuracy,
+      compositeScore: result.composite_score,
+    });
+  }, [saveLeadSheetResult, stopPlayback]);
+
+  // Subscribe to shared MIDI input while playing a lead sheet
+  useEffect(() => {
+    return subscribeRawMidi((event) => {
+      const session = sessionRef.current;
+      if (!session || phaseRef.current !== 'PLAYING') return;
+      const rel: MidiInputEvent = {
+        ...event,
+        timestamp_ms: Math.max(0, event.timestamp_ms - playStartPerfMsRef.current),
+      };
+      const delta = session.pushMidi(rel);
+      if (delta.newly_graded.length > 0) {
+        setNoteGrades((prev) => {
+          const next = { ...prev };
+          for (const o of delta.newly_graded) {
+            next[o.note_id] = noteGradeToColor(o.grade);
+          }
+          return next;
+        });
+      }
+    });
+  }, [subscribeRawMidi]);
+
+  const startCountIn = useCallback(() => {
+    const sheet = activeSheetRef.current;
+    if (!sheet) return;
+
+    stopPlayback();
+    setNoteGrades({});
+    setLastResult(null);
+    setCountInBeat(1);
+    setPhase('COUNT_IN');
+
+    const session = createChordReadingSession(
+      {
+        lead_sheet_id: sheet.leadSheetId,
+        suggested_bpm: sheet.suggestedBpm,
+        transpose_semitones: transposeRef.current,
+        melody_notes: sheet.melodyEvents,
+        chords: sheet.chordEvents,
+      },
+      {
+        bpm: sheet.suggestedBpm,
+        live_coloring: liveColoring,
+        continuous_metronome: continuousMetronome,
+      },
+    );
+    sessionRef.current = session;
+
+    startMetronomeCountIn({
+      bpm: sheet.suggestedBpm,
+      beatsPerBar: sheet.timeSigNum,
+      continuousAfterCountIn: continuousMetronome,
+      onBeat: (beatNum, isCountIn) => {
+        if (isCountIn) setCountInBeat(beatNum);
+      },
+      onPlayStart: (startPerfMs) => {
+        playStartPerfMsRef.current = startPerfMs;
+        setCountInBeat(0);
+        setPhase('PLAYING');
+
+        tickRef.current = window.setInterval(() => {
+          const activeSession = sessionRef.current;
+          if (!activeSession) return;
+          const elapsed = performance.now() - playStartPerfMsRef.current;
+          const delta = activeSession.tick(elapsed);
+          if (delta.newly_graded.length > 0) {
+            setNoteGrades((prev) => {
+              const next = { ...prev };
+              for (const o of delta.newly_graded) {
+                next[o.note_id] = noteGradeToColor(o.grade);
+              }
+              return next;
+            });
+          }
+          if (delta.completed) {
+            void finalizeChordSession();
+          }
+        }, 80);
+      },
+    });
+  }, [
+    continuousMetronome,
+    finalizeChordSession,
+    liveColoring,
+    startMetronomeCountIn,
+    stopPlayback,
+  ]);
+
+  const loadNextUnseenSheet = useCallback(() => {
+    if (leadSheets.length <= 1) return;
+    const currentId = activeSheet?.leadSheetId;
+    const unseen = leadSheets.find(
+      (ls) => ls.leadSheetId !== currentId && !playSummaries[ls.leadSheetId],
+    );
+    if (unseen) {
+      void openLeadSheet(unseen.leadSheetId);
+      return;
+    }
+    const idx = leadSheets.findIndex((ls) => ls.leadSheetId === currentId);
+    const next = leadSheets[(idx + 1) % leadSheets.length];
+    void openLeadSheet(next.leadSheetId);
+  }, [activeSheet?.leadSheetId, leadSheets, openLeadSheet, playSummaries]);
+
+  // Windows dev helper: simulate playing melody + LH broken-chord voicing
+  const runSimulatedChordRun = useCallback(async () => {
+    const sheet = activeSheetRef.current;
+    if (!sheet) return;
+    stopPlayback();
+    setNoteGrades({});
+    setLastResult(null);
+
+    const shift = transposeRef.current;
+    const msPerBeat = 60_000 / Math.max(40, sheet.suggestedBpm);
+    const session = createChordReadingSession(
+      {
+        lead_sheet_id: sheet.leadSheetId,
+        suggested_bpm: sheet.suggestedBpm,
+        transpose_semitones: shift,
+        melody_notes: sheet.melodyEvents,
+        chords: sheet.chordEvents,
+      },
+      {
+        bpm: sheet.suggestedBpm,
+        live_coloring: false,
+        continuous_metronome: false,
+      },
+    );
+    sessionRef.current = session;
+
+    const events: MidiInputEvent[] = [];
+    for (const n of sheet.melodyEvents) {
+      if (n.is_tied_continuation) continue;
+      events.push({
+        kind: 'note_on',
+        midi_pitch: Math.max(21, Math.min(108, n.midi_pitch + shift)),
+        velocity: 84,
+        timestamp_ms: n.onset_beats * msPerBeat,
+      });
+    }
+    for (const ch of sheet.chordEvents) {
+      // Simulate a natural broken-chord / waltz LH accompaniment in octave 3
+      const pcs = ch.chord_pcs.map((pc) => (((pc + shift) % 12) + 12) % 12);
+      const baseMs = ch.onset_beats * msPerBeat;
+      if (pcs.length > 0) {
+        events.push({
+          kind: 'note_on',
+          midi_pitch: 48 + pcs[0],
+          velocity: 74,
+          timestamp_ms: baseMs + 10,
+        });
+      }
+      if (pcs.length > 1) {
+        events.push({
+          kind: 'note_on',
+          midi_pitch: 48 + pcs[1],
+          velocity: 70,
+          timestamp_ms: baseMs + Math.min(msPerBeat * 0.5, ch.duration_beats * msPerBeat * 0.4),
+        });
+      }
+    }
+    events.sort((a, b) => a.timestamp_ms - b.timestamp_ms);
+    for (const ev of events) {
+      session.pushMidi(ev);
+    }
+
+    await finalizeChordSession();
+  }, [finalizeChordSession, stopPlayback]);
+
+  const filteredSheets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return leadSheets.filter((ls) => {
+      if (q) {
+        const hay = `${ls.title} ${ls.composer} ${ls.era ?? ''} ${ls.chordSymbols.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (eraFilter === 'christmas' && !(ls.era ?? '').toLowerCase().includes('christmas')) {
+        return false;
+      }
+      const isPlayed = Boolean(playSummaries[ls.leadSheetId]);
+      if (playedFilter === 'played' && !isPlayed) return false;
+      if (playedFilter === 'unplayed' && isPlayed) return false;
+      return true;
+    });
+  }, [leadSheets, playSummaries, search, eraFilter, playedFilter]);
+
+  const playedLeadSheetCount = useMemo(
+    () => leadSheets.filter((ls) => Boolean(playSummaries[ls.leadSheetId])).length,
+    [leadSheets, playSummaries],
+  );
+
+  const isBusy = phase === 'COUNT_IN' || phase === 'PLAYING';
+
+  return (
+    <div className="app-layout" data-testid="chord-reading-screen">
+      <header className={`top-bar ${isBusy ? 'top-bar-dimmed' : ''}`}>
+        <div className="brand-group">
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            data-testid="chord-back-home-btn"
+            onClick={() => {
+              stopPlayback();
+              onGoHome();
+            }}
+          >
+            ← Home
+          </button>
+          <h1>Chord Reading (Fake Book)</h1>
+          <span className="pill">Unrated · Separate from Sight-Reading ELO</span>
+        </div>
+
+        <div className="top-bar-right">
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            data-testid="chord-toggle-library-btn"
+            disabled={isBusy}
+            onClick={() => setSubView((v) => (v === 'practice' ? 'library' : 'practice'))}
+          >
+            {subView === 'practice'
+              ? `Fake Book Library (${leadSheets.length})`
+              : '← Back to Chart'}
+          </button>
+          <button
+            type="button"
+            className={`pill pill-button ${connectedPiano ? 'pill-connected' : 'pill-disconnected'}`}
+            onClick={onOpenSettings}
+          >
+            {connectedPiano ? `● ${connectedPiano.name}` : '○ Connect Piano'}
+          </button>
+        </div>
+      </header>
+
+      {subView === 'library' ? (
+        <>
+          <section className="library-controls">
+            <div className="library-search-row">
+              <input
+                type="search"
+                className="library-search-input"
+                data-testid="chord-library-search"
+                placeholder="Search Fake Book by title, composer, or chord symbol (e.g. G7, Dm, Christmas)..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className="library-chip-row">
+              <button
+                type="button"
+                className={`filter-chip ${eraFilter === 'all' && playedFilter === 'all' ? 'chip-active' : ''}`}
+                onClick={() => {
+                  setEraFilter('all');
+                  setPlayedFilter('all');
+                  setSearch('');
+                }}
+              >
+                All ({leadSheets.length})
+              </button>
+              <button
+                type="button"
+                className={`filter-chip ${eraFilter === 'christmas' ? 'chip-active' : ''}`}
+                data-testid="chord-chip-christmas"
+                onClick={() => setEraFilter((v) => (v === 'christmas' ? 'all' : 'christmas'))}
+              >
+                Christmas
+              </button>
+              <button
+                type="button"
+                className={`filter-chip ${playedFilter === 'unplayed' ? 'chip-active' : ''}`}
+                onClick={() => setPlayedFilter((v) => (v === 'unplayed' ? 'all' : 'unplayed'))}
+              >
+                Unplayed
+              </button>
+              <button
+                type="button"
+                className={`filter-chip ${playedFilter === 'played' ? 'chip-active' : ''}`}
+                onClick={() => setPlayedFilter((v) => (v === 'played' ? 'all' : 'played'))}
+              >
+                Played ({playedLeadSheetCount})
+              </button>
+            </div>
+          </section>
+
+          <main className="library-list-stage" data-testid="chord-library-list">
+            <ul className="library-card-list">
+              {filteredSheets.map((ls) => {
+                const sum = playSummaries[ls.leadSheetId];
+                return (
+                  <li key={ls.leadSheetId} className="library-card" data-testid="chord-library-item">
+                    <div className="library-card-main">
+                      <div className="library-card-title-row">
+                        <strong>{ls.title}</strong>
+                        {sum ? (
+                          <span className="badge badge-played">
+                            ✓ Played · Best {Math.round(sum.bestScore * 100)}%
+                          </span>
+                        ) : (
+                          <span className="badge badge-unplayed">Unplayed</span>
+                        )}
+                      </div>
+                      <div className="library-card-sub">
+                        <span>{ls.composer}</span>
+                        {ls.era && <span>· {ls.era}</span>}
+                        <span className="library-card-source">
+                          · {ls.source} ({ls.sourceLicense})
+                        </span>
+                      </div>
+                      <div className="library-card-badges">
+                        <span className="badge badge-grade">Grade {ls.gradeBand}</span>
+                        <span className="badge">♩ = {ls.suggestedBpm}</span>
+                        <span className="badge">
+                          {ls.timeSigNum}/{ls.timeSigDen}
+                        </span>
+                        <span className="badge">{formatKey(ls.keyFifths, ls.mode)}</span>
+                        <span className="badge badge-muted">
+                          Chords: {ls.chordSymbols.slice(0, 7).join(' · ')}
+                          {ls.chordSymbols.length > 7 ? ' …' : ''}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="library-card-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-compact"
+                        data-testid="chord-library-open-btn"
+                        onClick={() => void openLeadSheet(ls.leadSheetId)}
+                      >
+                        Play Chart →
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </main>
+        </>
+      ) : (
+        <>
+          {activeSheet && (
+            <section className="meta-strip" data-testid="chord-sheet-meta">
+              <div className="meta-title">
+                <strong data-testid="chord-sheet-title">{activeSheet.title}</strong>
+                <span className="meta-composer">
+                  {activeSheet.composer} · {activeSheet.measureCount} bars
+                </span>
+                <span className="meta-source">
+                  Source: {activeSheet.source} ({activeSheet.sourceLicense})
+                </span>
+              </div>
+              <div className="meta-badges">
+                <span className="badge badge-grade">Lead Sheet Grade {activeSheet.gradeBand}</span>
+                <span className="badge">♩ = {activeSheet.suggestedBpm}</span>
+                <span className="badge">
+                  {activeSheet.timeSigNum}/{activeSheet.timeSigDen}
+                </span>
+                <span className="badge">{formatKey(activeSheet.keyFifths, activeSheet.mode)}</span>
+                <label className="transpose-picker">
+                  <span>Transpose:</span>
+                  <select
+                    data-testid="chord-transpose-select"
+                    value={transpose}
+                    disabled={isBusy}
+                    onChange={(e) => {
+                      setNoteGrades({});
+                      setLastResult(null);
+                      setTranspose(Number(e.target.value));
+                    }}
+                  >
+                    {[-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6].map((st) => (
+                      <option key={st} value={st}>
+                        {st === 0 ? 'Original Key' : st > 0 ? `+${st} st` : `${st} st`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </section>
+          )}
+
+          {phase === 'COUNT_IN' && (
+            <div className="count-in-banner" data-testid="chord-count-in-banner">
+              <span className="count-in-label">
+                Count-In ({activeSheet?.timeSigNum ?? 4}/{activeSheet?.timeSigDen ?? 4}):
+              </span>
+              <div className="count-in-beats">
+                {Array.from({ length: activeSheet?.timeSigNum ?? 4 }, (_, idx) => {
+                  const beatNum = idx + 1;
+                  return (
+                    <span
+                      key={beatNum}
+                      className={`beat-dot ${beatNum === 1 ? 'beat-accent' : ''} ${
+                        countInBeat === beatNum ? 'beat-active' : ''
+                      }`}
+                    >
+                      {beatNum}
+                    </span>
+                  );
+                })}
+              </div>
+              <span className="count-in-hint">RH melody + any valid LH chord voicing!</span>
+            </div>
+          )}
+
+          <main className="paper-stage" data-testid="chord-paper-stage">
+            {activeSheet ? (
+              <SheetMusicView
+                mxlBlob={activeSheet.mxlBlob}
+                measureCount={activeSheet.measureCount}
+                noteGrades={noteGrades}
+                transposeSemitones={transpose}
+              />
+            ) : (
+              <div className="library-empty">
+                <p>No chorded lead sheets loaded in this corpus.</p>
+              </div>
+            )}
+          </main>
+
+          {phase === 'REVIEW' && lastResult ? (
+            <section className="review-drawer" data-testid="chord-review-drawer">
+              <div className="review-metrics">
+                <div className="metric">
+                  <span className="metric-label">Overall</span>
+                  <strong className="metric-value" data-testid="chord-review-composite">
+                    {Math.round(lastResult.composite_score * 100)}%
+                  </strong>
+                </div>
+                <div className="metric">
+                  <span className="metric-label">RH Melody</span>
+                  <strong className="metric-value" data-testid="chord-review-melody">
+                    {Math.round(lastResult.melody_accuracy * 100)}%
+                  </strong>
+                </div>
+                <div className="metric">
+                  <span className="metric-label">LH Chords</span>
+                  <strong className="metric-value" data-testid="chord-review-chords">
+                    {Math.round(lastResult.chord_accuracy * 100)}%
+                  </strong>
+                </div>
+                <div className="metric">
+                  <span className="metric-label">Chords Hit</span>
+                  <strong className="metric-value">
+                    {lastResult.correct_chords} ok · {lastResult.partial_chords} partial ·{' '}
+                    {lastResult.missed_chords} miss
+                  </strong>
+                </div>
+              </div>
+
+              <div className="chord-outcome-strip" data-testid="chord-outcome-strip">
+                {lastResult.chord_outcomes.map((co) => (
+                  <span
+                    key={co.chord_id}
+                    className={`chord-outcome-pill ${chordGradeBadgeClass(co.grade)}`}
+                    title={`Target chord tones: ${formatPitchClasses(co.chord_pcs)}`}
+                  >
+                    <strong>{co.symbol}</strong>
+                    {co.grade !== 'correct' && (
+                      <small> ({formatPitchClasses(co.chord_pcs)})</small>
+                    )}
+                  </span>
+                ))}
+              </div>
+
+              <div className="review-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="chord-next-btn"
+                  onClick={loadNextUnseenSheet}
+                >
+                  Next Unseen Lead Sheet →
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={startCountIn}
+                >
+                  Play Again
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setSubView('library')}
+                >
+                  Browse Fake Book
+                </button>
+              </div>
+            </section>
+          ) : (
+            <footer className="action-bar" data-testid="chord-action-bar">
+              <div className="action-buttons">
+                {phase === 'PREVIEW' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      data-testid="chord-start-btn"
+                      disabled={!activeSheet}
+                      onClick={startCountIn}
+                    >
+                      ▶ Start Count-In (Melody + Any LH Voicing)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="chord-skip-btn"
+                      disabled={leadSheets.length <= 1}
+                      onClick={loadNextUnseenSheet}
+                    >
+                      Next Unseen Chart →
+                    </button>
+                    {import.meta.env.DEV && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        data-testid="chord-sim-run-btn"
+                        disabled={!activeSheet}
+                        onClick={() => void runSimulatedChordRun()}
+                      >
+                        Dev: Simulate Broken-Chord Run
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {isBusy && (
+                  <>
+                    <span className="badge badge-grade">
+                      {phase === 'COUNT_IN'
+                        ? 'Count-In...'
+                        : 'Playing — RH Melody + Any Valid LH Chord Voicing'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        stopPlayback();
+                        setCountInBeat(0);
+                        setPhase('PREVIEW');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+              </div>
+            </footer>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

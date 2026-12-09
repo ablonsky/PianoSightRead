@@ -1,4 +1,5 @@
 import initWasm, {
+  ChordReadingSession,
   PracticeSession,
   decode_ble_midi_packet,
   decode_midi_bytes,
@@ -6,12 +7,18 @@ import initWasm, {
   initSync,
   rating_to_grade_band,
   select_next_excerpt,
+  type ChordGrade,
+  type ChordOutcome,
+  type ChordReadingConfig,
+  type ChordReadingResult,
   type EngineInfo,
   type ExcerptCandidate,
   type ExcerptScore,
+  type ExpectedChordSpan,
   type ExpectedNote,
   type FinishRequest,
   type GradeDisplay,
+  type LeadSheetScore,
   type LiveFeedbackDelta,
   type MidiInputEvent,
   type MidiKind,
@@ -28,12 +35,18 @@ import initWasm, {
 } from '../wasm-pkg/sightread_engine.js';
 
 export type {
+  ChordGrade,
+  ChordOutcome,
+  ChordReadingConfig,
+  ChordReadingResult,
   EngineInfo,
   ExcerptCandidate,
   ExcerptScore,
+  ExpectedChordSpan,
   ExpectedNote,
   FinishRequest,
   GradeDisplay,
+  LeadSheetScore,
   LiveFeedbackDelta,
   MidiInputEvent,
   MidiKind,
@@ -123,6 +136,40 @@ export function createPracticeSession(
     },
     finish(profile, skills) {
       return inner.finish({ profile, skills });
+    },
+    free() {
+      if (!freed) {
+        freed = true;
+        inner.free();
+      }
+    },
+  };
+}
+
+export interface ChordReadingSessionHandle {
+  pushMidi(event: MidiInputEvent): LiveFeedbackDelta;
+  tick(currentMs: number): LiveFeedbackDelta;
+  finish(): ChordReadingResult;
+  free(): void;
+}
+
+export function createChordReadingSession(
+  score: LeadSheetScore,
+  config: ChordReadingConfig,
+): ChordReadingSessionHandle {
+  assertInitialized();
+  const inner = new ChordReadingSession(score, config);
+  let freed = false;
+
+  return {
+    pushMidi(event) {
+      return inner.push_midi(event);
+    },
+    tick(currentMs) {
+      return inner.tick(currentMs);
+    },
+    finish() {
+      return inner.finish();
     },
     free() {
       if (!freed) {

@@ -13,7 +13,11 @@ export interface RenderSummary {
 }
 
 export interface SheetRenderer {
-  loadMxl(mxlBlob: Uint8Array, measureCount?: number): Promise<RenderSummary>;
+  loadMxl(
+    mxlBlob: Uint8Array,
+    measureCount?: number,
+    transposeSemitones?: number,
+  ): Promise<RenderSummary>;
   applyNoteGrades(grades: Record<string, NoteGradeColor>): number;
   clearNoteGrades(): void;
   getMappedNoteIds(): string[];

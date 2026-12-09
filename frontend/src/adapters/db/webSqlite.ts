@@ -1,6 +1,14 @@
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
-import type { CorpusRepo, ExcerptDetail, ExcerptSummary, ExpectedNote } from './types';
+import type {
+  CorpusRepo,
+  ExcerptDetail,
+  ExcerptSummary,
+  ExpectedChordSpan,
+  ExpectedNote,
+  LeadSheetDetail,
+  LeadSheetSummary,
+} from './types';
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 
@@ -38,11 +46,42 @@ function rowToSummary(row: Record<string, unknown>): ExcerptSummary {
   };
 }
 
+function rowToLeadSheetSummary(row: Record<string, unknown>): LeadSheetSummary {
+  return {
+    leadSheetId: String(row.lead_sheet_id),
+    title: String(row.title),
+    composer: String(row.composer),
+    era: row.era == null ? null : String(row.era),
+    source: String(row.source),
+    sourceLicense: String(row.source_license),
+    measureCount: Number(row.measure_count),
+    keyFifths: Number(row.key_fifths),
+    mode: String(row.mode),
+    timeSigNum: Number(row.time_sig_num),
+    timeSigDen: Number(row.time_sig_den),
+    suggestedBpm: Number(row.suggested_bpm),
+    difficultyRating: Number(row.difficulty_rating),
+    gradeBand: Number(row.grade_band),
+    chordSymbols: JSON.parse(String(row.chord_symbols_json)) as string[],
+  };
+}
+
 class WebSqlCorpusRepo implements CorpusRepo {
   private readonly db: Database;
 
   constructor(db: Database) {
     this.db = db;
+  }
+
+  private hasLeadSheetsTable(): boolean {
+    const stmt = this.db.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='lead_sheets'",
+    );
+    try {
+      return stmt.step();
+    } finally {
+      stmt.free();
+    }
   }
 
   async getSchemaVersion(): Promise<number> {
@@ -111,6 +150,64 @@ class WebSqlCorpusRepo implements CorpusRepo {
         ...summary,
         mxlBlob: new Uint8Array(rawBlob),
         scoreEvents,
+      };
+    } finally {
+      stmt.free();
+    }
+  }
+
+  async listLeadSheets(): Promise<LeadSheetSummary[]> {
+    if (!this.hasLeadSheetsTable()) {
+      return [];
+    }
+    const stmt = this.db.prepare(`
+      SELECT
+        lead_sheet_id, title, composer, era, source, source_license,
+        measure_count, key_fifths, mode, time_sig_num, time_sig_den,
+        suggested_bpm, difficulty_rating, grade_band, chord_symbols_json
+      FROM lead_sheets
+      ORDER BY difficulty_rating ASC, lead_sheet_id ASC
+    `);
+    const results: LeadSheetSummary[] = [];
+    try {
+      while (stmt.step()) {
+        results.push(rowToLeadSheetSummary(stmt.getAsObject()));
+      }
+    } finally {
+      stmt.free();
+    }
+    return results;
+  }
+
+  async getLeadSheet(leadSheetId: string): Promise<LeadSheetDetail | null> {
+    if (!this.hasLeadSheetsTable()) {
+      return null;
+    }
+    const stmt = this.db.prepare(`
+      SELECT
+        lead_sheet_id, title, composer, era, source, source_license,
+        measure_count, key_fifths, mode, time_sig_num, time_sig_den,
+        suggested_bpm, difficulty_rating, grade_band, chord_symbols_json,
+        mxl_blob, melody_events_json, chord_events_json
+      FROM lead_sheets
+      WHERE lead_sheet_id = :leadSheetId
+    `);
+    try {
+      stmt.bind({ ':leadSheetId': leadSheetId });
+      if (!stmt.step()) {
+        return null;
+      }
+      const row = stmt.getAsObject();
+      const summary = rowToLeadSheetSummary(row);
+      const rawBlob = row.mxl_blob;
+      if (!(rawBlob instanceof Uint8Array)) {
+        throw new Error(`Invalid mxl_blob for lead sheet ${leadSheetId}`);
+      }
+      return {
+        ...summary,
+        mxlBlob: new Uint8Array(rawBlob),
+        melodyEvents: JSON.parse(String(row.melody_events_json)) as ExpectedNote[],
+        chordEvents: JSON.parse(String(row.chord_events_json)) as ExpectedChordSpan[],
       };
     } finally {
       stmt.free();

@@ -61,3 +61,10 @@ Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
     When I simulate a "good" rated sight-reading performance
     And I return to the Music Library and filter by Played
     Then the played piece shows a Played badge
+
+  Scenario: Chord Reading (Fake Book) renders chord symbols and grades broken-chord voicings independently
+    Given I open the PianoSightRead app on the Home screen
+    When I open Chord Reading mode from the Home screen
+    Then a Fake Book lead sheet renders an SVG chart
+    When I simulate a broken-chord Fake Book run
+    Then the Chord Reading review displays melody and chord accuracy pills
