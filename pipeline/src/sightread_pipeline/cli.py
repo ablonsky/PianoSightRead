@@ -87,6 +87,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Do not download uncached manifest scores (use bundled music21 + local cache only)",
     )
+    full_parser.add_argument(
+        "--exclude-gpl",
+        action="store_true",
+        help="Exclude GPL-3.0 score packs (e.g. Rexiano) to build a strictly Public-Domain/App-Store-safe corpus",
+    )
 
     args = parser.parse_args(argv)
     cmd = args.command or "info"
@@ -108,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             cache_dir=args.cache_dir,
             report_path=args.report,
             allow_download=not args.offline,
+            include_gpl=not args.exclude_gpl,
         )
         print(json.dumps(summary, indent=2))
         return 0

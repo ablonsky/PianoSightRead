@@ -219,6 +219,7 @@ def build_full_corpus(
     cache_dir: Path = DEFAULT_CACHE_DIR,
     report_path: Path | None = None,
     allow_download: bool = True,
+    include_gpl: bool = True,
 ) -> dict[str, object]:
     """Build the lower-grade-focused full corpus.db and optional Markdown QA report."""
     works: list[WorkRecord] = []
@@ -240,8 +241,8 @@ def build_full_corpus(
     }
     grade_counts: dict[int, int] = {g: 0 for g in range(1, 9)}
 
-    # 1. Two-hand Grade 1-3 beginner piano library (Beyer Op. 101, Czerny, Anna Magdalena, Burgmuller, easy Christmas)
-    if rexiano_path.exists():
+    # 1. Two-hand Grade 1-3 beginner piano library (GPL-3.0 pack, omitted when --exclude-gpl is set)
+    if include_gpl and rexiano_path.exists():
         rex_works, rex_rej = collect_rexiano_works(
             rexiano_path,
             cache_dir / "rexiano",
