@@ -18,6 +18,7 @@ export const SKILL_LABELS: Record<string, string> = {
   fundamentals: 'Fundamentals',
   rh_only: 'Right Hand Solo',
   lh_only: 'Left Hand Solo',
+  four_voice: '4-Voice Chorale',
   sharp_keys: 'Sharp Keys',
   flat_keys: 'Flat Keys',
   accidentals: 'Accidentals',

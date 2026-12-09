@@ -419,6 +419,9 @@ export function LibraryScreen({
                         Grade {ex.gradeBand} ({Math.round(ex.difficultyRating)})
                       </span>
                       <span className="badge">{formatHandLabel(hand)}</span>
+                      {ex.skillTags.includes('four_voice') && (
+                        <span className="badge">4-Voice Chorale</span>
+                      )}
                       <span className="badge">♩ = {ex.suggestedBpm}</span>
                       <span className="badge">
                         {ex.timeSigNum}/{ex.timeSigDen}
