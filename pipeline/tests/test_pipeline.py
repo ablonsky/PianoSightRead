@@ -20,10 +20,12 @@ from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_ANCHORS_PATH,
     DEFAULT_CHRISTMAS_PATH,
     DEFAULT_MANIFEST_PATH,
+    DEFAULT_REXIANO_PATH,
 )
 from sightread_pipeline.ingest.lead_sheets import collect_bundled_lead_sheets
 from sightread_pipeline.ingest.manifest_scores import load_manifest_specs
 from sightread_pipeline.ingest.openhymnal import load_openhymnal_specs, parse_openhymnal_abc
+from sightread_pipeline.ingest.rexiano_scores import load_rexiano_specs
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
 
@@ -221,3 +223,11 @@ def test_bundled_lead_sheets_extract_chords_and_harmony_mxl() -> None:
         assert xml_files
         xml_text = zf.read(xml_files[0]).decode("utf-8", errors="ignore")
         assert "<harmony" in xml_text
+
+
+def test_rexiano_beginner_manifest_loads_cleanly() -> None:
+    specs = load_rexiano_specs(DEFAULT_REXIANO_PATH)
+    assert len(specs) >= 75
+    assert any("beyer_101" in s.work_id for s in specs)
+    assert any("jingle_bells" in s.work_id for s in specs)
+    assert any("silent_night" in s.work_id for s in specs)

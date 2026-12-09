@@ -93,12 +93,18 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
 
     rh_onsets: set[int] = set()
     lh_onsets: set[int] = set()
+    staff_onset_counts: dict[tuple[int, int], int] = {}
+    multi_voice_staves: set[int] = set()
     total_quarter_length = max(float(rh.duration.quarterLength), 1.0)
 
     for staff_idx, part in enumerate((rh, lh), start=1):
         prev_pitch: int | None = None
         for m_idx, m in enumerate(part.getElementsByClass(stream.Measure)):
             m_base_ticks = m_idx * 4800  # Unique per-measure onset bucket
+            nonempty_voices = sum(1 for v in m.voices if len(list(v.notes)) > 0)
+            if nonempty_voices >= 2:
+                multi_voice_staves.add(staff_idx)
+
             for el in m.recurse().notes:
                 if el.tie is not None and el.tie.type in ("stop", "continue"):
                     continue
@@ -113,7 +119,8 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
                     lh_onsets.add(onset_bucket)
 
                 pitches = list(el.pitches) if isinstance(el, chord.Chord) else [el.pitch]
-                max_chord_size = max(max_chord_size, len(pitches))
+                key_onset = (staff_idx, onset_bucket)
+                staff_onset_counts[key_onset] = staff_onset_counts.get(key_onset, 0) + len(pitches)
 
                 # Melodic leap tracking using top pitch of each onset
                 top_midi = max(p.midi for p in pitches)
@@ -135,6 +142,7 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
                     if _is_ledger_line_pitch(p.midi, staff_idx):
                         ledger_notes += 1
 
+    max_chord_size = max(staff_onset_counts.values(), default=1)
     safe_notes = max(total_notes, 1)
     accidental_rate = round(accidentals / measure_count, 3)
     ledger_rate = round(ledger_notes / safe_notes, 3)
@@ -162,24 +170,27 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
         compound_meter=compound_meter,
     )
 
-    # Calibrated linear difficulty score mapped to Glicko-2 scale [480..2250]
-    # Single-hand or alternating-hand excerpts (zero simultaneous two-hand beats) get a gentler floor
+    # Calibrated linear difficulty score mapped to Glicko-2 scale [450..2250]
+    # Single-hand or alternating-hand excerpts get a gentler floor; multi-voice contrapuntal
+    # staves (e.g. 4-part SATB church hymns/chorales) get an explicit polyphony reading penalty.
     both_hands_simultaneous = len(shared_onsets) > 0
-    two_hand_bonus = 105.0 if both_hands_simultaneous else 0.0
+    two_hand_bonus = 65.0 if both_hands_simultaneous else 0.0
     effective_independence = hand_independence if both_hands_simultaneous else 0.0
+    multi_voice_penalty = 115.0 * len(multi_voice_staves)
 
     raw_score = (
-        405.0
+        390.0
         + two_hand_bonus
-        + abs(key_fifths) * 75.0
-        + min(accidental_rate, 4.0) * 95.0
-        + ledger_rate * 260.0
-        + (shortest_rank - 1) * 185.0
-        + min(notes_per_beat, 8.0) * 65.0
-        + (max_chord_size - 1) * 80.0
-        + effective_independence * 210.0
-        + leap_rate * 240.0
-        + (90.0 if compound_meter else 0.0)
+        + multi_voice_penalty
+        + abs(key_fifths) * 70.0
+        + min(accidental_rate, 4.0) * 90.0
+        + ledger_rate * 250.0
+        + (shortest_rank - 1) * 150.0
+        + min(notes_per_beat, 8.0) * 52.0
+        + (max_chord_size - 1) * 75.0
+        + effective_independence * 150.0
+        + leap_rate * 230.0
+        + (85.0 if compound_meter else 0.0)
     )
     difficulty_rating = round(max(450.0, min(2250.0, raw_score)), 1)
     grade_band = _rating_to_grade_band(difficulty_rating)
@@ -190,6 +201,8 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
         skill_tags.append("rh_only")
     elif rh_notes == 0 and lh_notes > 0:
         skill_tags.append("lh_only")
+    if len(multi_voice_staves) >= 2:
+        skill_tags.append("four_voice")
     if key_fifths >= 3:
         skill_tags.append("sharp_keys")
     elif key_fifths <= -3:

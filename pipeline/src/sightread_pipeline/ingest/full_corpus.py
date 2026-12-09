@@ -23,21 +23,51 @@ from sightread_pipeline.clean import ScoreValidationError, normalize_to_grand_st
 from sightread_pipeline.db_builder import build_corpus_db, export_score_to_mxl_bytes
 from sightread_pipeline.event_extractor import extract_score_events
 from sightread_pipeline.ingest.bach_hymns import collect_bach_hymn_works
-from sightread_pipeline.ingest.folk_collections import collect_beginner_folk_works
+from sightread_pipeline.ingest.folk_collections import (
+    FolkOpusSpec,
+    collect_beginner_folk_works,
+)
 from sightread_pipeline.ingest.lead_sheets import (
     collect_bundled_lead_sheets,
     collect_nottingham_lead_sheets,
 )
 from sightread_pipeline.ingest.manifest_scores import collect_manifest_works
 from sightread_pipeline.ingest.openhymnal import collect_openhymnal_works
+from sightread_pipeline.ingest.rexiano_scores import collect_rexiano_works
 from sightread_pipeline.models import ExcerptRecord, WorkRecord
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
 PIPELINE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MANIFEST_PATH = PIPELINE_ROOT / "config" / "sources.json"
+DEFAULT_REXIANO_PATH = PIPELINE_ROOT / "config" / "rexiano_beginner.json"
 DEFAULT_CHRISTMAS_PATH = PIPELINE_ROOT / "config" / "christmas_carols.json"
 DEFAULT_ANCHORS_PATH = PIPELINE_ROOT / "config" / "calibration_anchors.json"
 DEFAULT_CACHE_DIR = PIPELINE_ROOT / ".cache" / "scores"
+
+# Moderate 1-hand warmup folk pool so Grades 1-2 stay predominantly two-hand beginner piano
+BALANCED_FOLK_SPECS: list[FolkOpusSpec] = [
+    FolkOpusSpec(
+        prefix="folk_kinder",
+        opus_path="essenFolksong/kinder0.abc",
+        composer="Traditional German Folk Song",
+        source="Essen Folksong Collection (CCARH / music21)",
+        limit=14,
+    ),
+    FolkOpusSpec(
+        prefix="folk_irl",
+        opus_path="essenFolksong/irl.abc",
+        composer="Traditional Irish Folk Song",
+        source="Essen Folksong Collection (CCARH / music21)",
+        limit=6,
+    ),
+    FolkOpusSpec(
+        prefix="folk_airds1",
+        opus_path="airdsAirs/book1.abc",
+        composer="Traditional Scottish / British Air",
+        source="Aird's Selection of Scotch, English, Irish & Foreign Airs (1782, music21)",
+        limit=8,
+    ),
+]
 
 # Modest Grade 5-8 ceiling repertoire from bundled music21.corpus (light density by design)
 UPPER_GRADE_CLASSICS: list[tuple[str, str, str, str, str, str, int]] = [
@@ -183,6 +213,7 @@ def build_full_corpus(
     output_path: Path,
     *,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
+    rexiano_path: Path = DEFAULT_REXIANO_PATH,
     christmas_path: Path = DEFAULT_CHRISTMAS_PATH,
     anchors_path: Path = DEFAULT_ANCHORS_PATH,
     cache_dir: Path = DEFAULT_CACHE_DIR,
@@ -196,20 +227,48 @@ def build_full_corpus(
     duplicates_skipped = 0
     rejections: list[tuple[str, str]] = []
 
-    # Generous capacity for Grades 1-4 (beginner, Greensleeves & Christmas carols), light ceiling for 5-8
+    # Generous capacity for Grades 1-3 (two-hand beginner, Beyer, Greensleeves & Christmas), light 5-8
     grade_caps: dict[int, int] = {
         1: 180,
-        2: 140,
-        3: 110,
-        4: 80,
-        5: 40,
-        6: 20,
-        7: 12,
+        2: 180,
+        3: 140,
+        4: 90,
+        5: 45,
+        6: 22,
+        7: 14,
         8: 10,
     }
     grade_counts: dict[int, int] = {g: 0 for g in range(1, 9)}
 
-    # 1. Curated public-domain 2-hand piano classics (Greensleeves, Petzold Minuet, Carols, etc.)
+    # 1. Two-hand Grade 1-3 beginner piano library (Beyer Op. 101, Czerny, Anna Magdalena, Burgmuller, easy Christmas)
+    if rexiano_path.exists():
+        rex_works, rex_rej = collect_rexiano_works(
+            rexiano_path,
+            cache_dir / "rexiano",
+            allow_download=allow_download,
+        )
+        rejections.extend(rex_rej)
+        for item in rex_works:
+            w, exs, dups = _process_deduped_work(
+                work_id=item.work_id,
+                source=item.source,
+                source_license=item.source_license,
+                title=item.title,
+                composer=item.composer,
+                era=item.era,
+                grand_staff=item.grand_staff,
+                max_excerpts=item.max_excerpts,
+                max_full_work_measures=16,
+                seen_hashes=seen_hashes,
+                grade_caps=grade_caps,
+                grade_counts=grade_counts,
+            )
+            duplicates_skipped += dups
+            if w is not None:
+                works.append(w)
+                excerpts.extend(exs)
+
+    # 2. Curated public-domain 2-hand piano classics (Greensleeves, Petzold Minuet, Carols, etc.)
     if manifest_path.exists():
         manifest_works, manifest_rej = collect_manifest_works(
             manifest_path,
@@ -292,8 +351,8 @@ def build_full_corpus(
             works.append(w)
             excerpts.extend(exs)
 
-    # 3. Real traditional folk songs, lullabies & airs (Grades 1-2, 5-finger & beginner melodies)
-    for folk in collect_beginner_folk_works():
+    # 3. Balanced 1-hand traditional folk warmup pool (RH & LH melodies without drowning out 2-hand piano)
+    for folk in collect_beginner_folk_works(BALANCED_FOLK_SPECS):
         w, exs, dups = _process_deduped_work(
             work_id=folk.work_id,
             source=folk.source,
