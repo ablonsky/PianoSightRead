@@ -86,6 +86,13 @@ export interface AttemptRecord {
   ratingAfter: number;
 }
 
+export interface ExcerptPlaySummary {
+  excerptId: string;
+  playCount: number;
+  bestScore: number;
+  lastPlayedMs: number;
+}
+
 export interface SaveAttemptInput {
   result: SessionResult;
   workId: string;
@@ -103,6 +110,7 @@ export interface UserRepo {
   saveSettings(settings: UserSettings): Promise<void>;
   saveAttempt(input: SaveAttemptInput): Promise<void>;
   getSeenExcerptTimestamps(): Promise<Record<string, number>>;
+  getExcerptPlaySummaries(): Promise<Record<string, ExcerptPlaySummary>>;
   getRecentAttempts(limit?: number): Promise<AttemptRecord[]>;
   resetCalibration(startingRating?: number): Promise<UserProfile>;
   close(): void;
@@ -341,6 +349,33 @@ class WebSqlUserRepo implements UserRepo {
       while (stmt.step()) {
         const row = stmt.getAsObject();
         out[String(row.excerpt_id)] = Number(row.last_ms);
+      }
+    } finally {
+      stmt.free();
+    }
+    return out;
+  }
+
+  async getExcerptPlaySummaries(): Promise<Record<string, ExcerptPlaySummary>> {
+    const stmt = this.db.prepare(
+      `SELECT excerpt_id,
+              COUNT(*) AS play_count,
+              MAX(composite_score) AS best_score,
+              MAX(played_at_ms) AS last_ms
+       FROM attempts
+       GROUP BY excerpt_id`,
+    );
+    const out: Record<string, ExcerptPlaySummary> = {};
+    try {
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        const id = String(row.excerpt_id);
+        out[id] = {
+          excerptId: id,
+          playCount: Number(row.play_count),
+          bestScore: Number(row.best_score),
+          lastPlayedMs: Number(row.last_ms),
+        };
       }
     } finally {
       stmt.free();

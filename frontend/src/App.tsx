@@ -5,6 +5,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { SheetMusicView } from './components/SheetMusicView';
 import { StatsModal } from './components/StatsModal';
 import { HomeScreen } from './screens/HomeScreen';
+import { LibraryScreen } from './screens/LibraryScreen';
 import { midiPitchToName, usePracticeSession } from './state/usePracticeSession';
 
 const MAJOR_KEYS: Record<number, string> = {
@@ -51,7 +52,8 @@ function formatKey(fifths: number, mode: string): string {
 
 export function App() {
   const ps = usePracticeSession();
-  const [screen, setScreen] = useState<'home' | 'practice'>('home');
+  const [screen, setScreen] = useState<'home' | 'library' | 'practice'>('home');
+  const [launchedFromLibrary, setLaunchedFromLibrary] = useState(false);
   const [mappedNoteIds, setMappedNoteIds] = useState<string[]>([]);
   const [showStats, setShowStats] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -68,10 +70,30 @@ export function App() {
 
   const isBusyPlaying = ps.phase === 'COUNT_IN' || ps.phase === 'PLAYING';
   const connectedPiano = ps.midiDevices.find((d) => d.source !== 'mock') ?? null;
+  const activeExcerptPlayed = Boolean(
+    ps.activeExcerpt && ps.playSummaries[ps.activeExcerpt.excerptId],
+  );
 
   function handleGoHome() {
     ps.stopAndReturnToPreview();
+    setLaunchedFromLibrary(false);
     setScreen('home');
+  }
+
+  function handleStartAdaptivePractice() {
+    setLaunchedFromLibrary(false);
+    setScreen('practice');
+  }
+
+  function handleSelectFromLibrary(excerptId: string) {
+    setLaunchedFromLibrary(true);
+    void ps.selectManualExcerpt(excerptId);
+    setScreen('practice');
+  }
+
+  function handleOpenLibrary() {
+    ps.stopAndReturnToPreview();
+    setScreen('library');
   }
 
   return (
@@ -90,8 +112,19 @@ export function App() {
           unseenInBandCount={ps.unseenInBandCount}
           targetWeaknesses={ps.settings.targetWeaknesses}
           ready={ps.phase !== 'LOADING' && ps.activeExcerpt !== null}
-          onStartPractice={() => setScreen('practice')}
+          onStartPractice={handleStartAdaptivePractice}
+          onOpenLibrary={handleOpenLibrary}
           onOpenStats={() => setShowStats(true)}
+          onOpenSettings={() => setShowSettings(true)}
+        />
+      ) : screen === 'library' ? (
+        <LibraryScreen
+          excerpts={ps.allExcerpts}
+          playSummaries={ps.playSummaries}
+          corpusLabel={ps.corpusLabel}
+          connectedPiano={connectedPiano}
+          onSelectExcerpt={handleSelectFromLibrary}
+          onGoHome={handleGoHome}
           onOpenSettings={() => setShowSettings(true)}
         />
       ) : (
@@ -105,6 +138,14 @@ export function App() {
                 onClick={handleGoHome}
               >
                 ← Home
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                data-testid="open-library-btn"
+                onClick={handleOpenLibrary}
+              >
+                Library
               </button>
               <button
                 type="button"
@@ -235,7 +276,10 @@ export function App() {
             <ReviewDrawer
               result={ps.lastResult}
               preloadedNext={ps.preloadedNext}
-              onNextExcerpt={() => void ps.loadNextExcerpt()}
+              onNextExcerpt={() => {
+                setLaunchedFromLibrary(false);
+                void ps.loadNextExcerpt();
+              }}
               onRetryTempoMode={() => ps.startTempoSession('unrated_tempo')}
               onRetryWaitMode={ps.startWaitMode}
             />
@@ -244,15 +288,40 @@ export function App() {
               <div className="action-buttons">
                 {ps.phase === 'PREVIEW' && (
                   <>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      data-testid="start-count-in-btn"
-                      disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
-                      onClick={() => ps.startTempoSession('rated_tempo')}
-                    >
-                      ▶ Start Count-In (Rated)
-                    </button>
+                    {launchedFromLibrary ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          data-testid="start-count-in-btn"
+                          disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
+                          onClick={() => ps.startTempoSession('unrated_tempo')}
+                        >
+                          ▶ Start Count-In (Unrated)
+                        </button>
+                        {!activeExcerptPlayed && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            data-testid="library-play-rated-btn"
+                            disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
+                            onClick={() => ps.startTempoSession('rated_tempo')}
+                          >
+                            ★ Play Rated (Unseen)
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        data-testid="start-count-in-btn"
+                        disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
+                        onClick={() => ps.startTempoSession('rated_tempo')}
+                      >
+                        ▶ Start Count-In (Rated)
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-secondary"
@@ -267,7 +336,10 @@ export function App() {
                       className="btn btn-secondary"
                       data-testid="next-excerpt-btn"
                       disabled={ps.allExcerpts.length <= 1}
-                      onClick={() => void ps.loadNextExcerpt()}
+                      onClick={() => {
+                        setLaunchedFromLibrary(false);
+                        void ps.loadNextExcerpt();
+                      }}
                     >
                       Skip / Next Excerpt →
                     </button>

@@ -17,6 +17,7 @@ export interface HomeScreenProps {
   targetWeaknesses: boolean;
   ready: boolean;
   onStartPractice: () => void;
+  onOpenLibrary: () => void;
   onOpenStats: () => void;
   onOpenSettings: () => void;
 }
@@ -35,6 +36,7 @@ export function HomeScreen({
   targetWeaknesses,
   ready,
   onStartPractice,
+  onOpenLibrary,
   onOpenStats,
   onOpenSettings,
 }: HomeScreenProps) {
@@ -104,6 +106,15 @@ export function HomeScreen({
               onClick={onStartPractice}
             >
               {ready ? 'Start Sight-Reading →' : 'Loading Library...'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-lg"
+              data-testid="home-library-btn"
+              disabled={!ready}
+              onClick={onOpenLibrary}
+            >
+              Browse Library ({excerptCount})
             </button>
             <button
               type="button"

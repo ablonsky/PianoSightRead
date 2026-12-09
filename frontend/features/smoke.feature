@@ -51,3 +51,13 @@ Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
     When I simulate a "good" rated sight-reading performance
     And I open the Progress and Skills modal
     Then the rating trend chart and corpus summary are visible
+
+  Scenario: Browsing the Home Library filters Christmas music, opens Unrated by default, and marks played pieces
+    Given I open the PianoSightRead app on the Home screen
+    When I open the Music Library and filter by Christmas music
+    Then the library lists public-domain Christmas pieces
+    When I open the first library piece in Practice
+    Then Practice defaults to Unrated with an optional Play Rated button for unseen pieces
+    When I simulate a "good" rated sight-reading performance
+    And I return to the Music Library and filter by Played
+    Then the played piece shows a Played badge

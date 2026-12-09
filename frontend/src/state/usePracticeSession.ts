@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   openWebUserRepo,
   type AttemptRecord,
+  type ExcerptPlaySummary,
   type UserRepo,
   type UserSettings,
 } from '../adapters/db/userDb';
@@ -104,6 +105,7 @@ export function usePracticeSession() {
   const [allExcerpts, setAllExcerpts] = useState<ExcerptSummary[]>([]);
   const [corpusLabel, setCorpusLabel] = useState<string>('Corpus');
   const [seenExcerptIds, setSeenExcerptIds] = useState<string[]>([]);
+  const [playSummaries, setPlaySummaries] = useState<Record<string, ExcerptPlaySummary>>({});
   const [activeExcerpt, setActiveExcerpt] = useState<ExcerptDetail | null>(null);
   const [selectionDecision, setSelectionDecision] = useState<SelectionDecision | null>(null);
   const [preloadedNext, setPreloadedNext] = useState<PreloadedExcerpt | null>(null);
@@ -239,17 +241,19 @@ export function usePracticeSession() {
       bpmUsed: excerpt.suggestedBpm,
     });
 
-    const [nextProfile, nextSkills, nextRecents, nextSeenMap] = await Promise.all([
+    const [nextProfile, nextSkills, nextRecents, nextSeenMap, nextPlaySummaries] = await Promise.all([
       userRepo.getProfile(),
       userRepo.getSkillStats(),
       userRepo.getRecentAttempts(30),
       userRepo.getSeenExcerptTimestamps(),
+      userRepo.getExcerptPlaySummaries(),
     ]);
 
     setProfile(nextProfile);
     setSkills(nextSkills);
     setRecentAttempts(nextRecents);
     setSeenExcerptIds(Object.keys(nextSeenMap));
+    setPlaySummaries(nextPlaySummaries);
 
     // Silently preload the next sight-reading excerpt in memory WITHOUT changing the Review screen!
     setPreloadedNext(null);
@@ -376,7 +380,7 @@ export function usePracticeSession() {
           throw new Error(`Schema mismatch: DB v${dbSchema} != Engine v${info.corpus_schema_version}`);
         }
 
-        const [summaries, userProfile, userSkills, userSettings, recents, seenMap] =
+        const [summaries, userProfile, userSkills, userSettings, recents, seenMap, playSum] =
           await Promise.all([
             corpus.listExcerpts(),
             userRepo.getProfile(),
@@ -384,6 +388,7 @@ export function usePracticeSession() {
             userRepo.getSettings(),
             userRepo.getRecentAttempts(30),
             userRepo.getSeenExcerptTimestamps(),
+            userRepo.getExcerptPlaySummaries(),
           ]);
 
         if (!active) return;
@@ -392,6 +397,7 @@ export function usePracticeSession() {
         setCorpusLabel(loadedLabel);
         setAllExcerpts(summaries);
         setSeenExcerptIds(Object.keys(seenMap));
+        setPlaySummaries(playSum);
         setProfile(userProfile);
         setSkills(userSkills);
         setSettings(userSettings);
@@ -843,6 +849,7 @@ export function usePracticeSession() {
     engineInfo,
     corpusLabel,
     unseenInBandCount,
+    playSummaries,
     profile,
     userGrade,
     skills,

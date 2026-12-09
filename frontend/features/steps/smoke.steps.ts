@@ -198,3 +198,49 @@ Then('the rating trend chart and corpus summary are visible', async ({ page }) =
   await expect(page.getByTestId('stats-corpus-summary')).toContainText('excerpts');
   await expect(page.getByTestId('stats-target-weaknesses-toggle')).toBeVisible();
 });
+
+Given('I open the PianoSightRead app on the Home screen', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+  await expect(page.getByTestId('home-screen')).toBeVisible();
+  await expect(page.getByTestId('home-library-btn')).toBeEnabled({ timeout: 15_000 });
+});
+
+When('I open the Music Library and filter by Christmas music', async ({ page }) => {
+  await page.getByTestId('home-library-btn').click();
+  await expect(page.getByTestId('library-screen')).toBeVisible();
+  await page.getByTestId('chip-christmas').click();
+});
+
+Then('the library lists public-domain Christmas pieces', async ({ page }) => {
+  const count = await page.getByTestId('library-item').count();
+  expect(count).toBeGreaterThan(0);
+});
+
+When('I open the first library piece in Practice', async ({ page }) => {
+  await page.getByTestId('library-open-btn').first().click();
+  await expect(page.getByTestId('practice-screen')).toBeVisible();
+  await expect(page.locator('[data-testid="osmd-container"] svg').first()).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
+Then(
+  'Practice defaults to Unrated with an optional Play Rated button for unseen pieces',
+  async ({ page }) => {
+    await expect(page.getByTestId('start-count-in-btn')).toContainText('Unrated');
+    await expect(page.getByTestId('library-play-rated-btn')).toBeVisible();
+  },
+);
+
+When('I return to the Music Library and filter by Played', async ({ page }) => {
+  await page.getByTestId('open-library-btn').click();
+  await expect(page.getByTestId('library-screen')).toBeVisible();
+  await page.getByTestId('chip-played').click();
+});
+
+Then('the played piece shows a Played badge', async ({ page }) => {
+  await expect(page.getByTestId('played-badge').first()).toBeVisible();
+  await expect(page.getByTestId('played-badge').first()).toContainText('Played');
+});
