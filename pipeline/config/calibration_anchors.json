@@ -1,0 +1,46 @@
+{
+  "description": "Reference difficulty anchors across Grades 1-8 used to validate monotonic calibration.",
+  "anchors": [
+    {
+      "work_id_prefix": "folk_kinder_",
+      "label": "5-Finger / Traditional Folk Melody",
+      "expected_min_grade": 1,
+      "expected_max_grade": 2
+    },
+    {
+      "work_id_prefix": "pd_petzold_minuet_g",
+      "label": "Christian Petzold — Minuet in G Major, BWV Anh. 114",
+      "expected_min_grade": 2,
+      "expected_max_grade": 4
+    },
+    {
+      "work_id_prefix": "pd_greensleeves_easy",
+      "label": "Traditional — Greensleeves (Easy Piano)",
+      "expected_min_grade": 2,
+      "expected_max_grade": 4
+    },
+    {
+      "work_id_prefix": "m21_bach_bwv846",
+      "label": "J.S. Bach — Prelude in C Major, BWV 846",
+      "expected_min_grade": 4,
+      "expected_max_grade": 6
+    },
+    {
+      "work_id_prefix": "m21_chopin_op6_no2",
+      "label": "F. Chopin — Mazurka in C-sharp Minor, Op. 6 No. 2",
+      "expected_min_grade": 6,
+      "expected_max_grade": 8
+    },
+    {
+      "work_id_prefix": "m21_joplin_maple_leaf",
+      "label": "Scott Joplin — Maple Leaf Rag",
+      "expected_min_grade": 7,
+      "expected_max_grade": 8
+    }
+  ],
+  "monotonic_pairs": [
+    ["folk_kinder_", "m21_bach_bwv846"],
+    ["m21_bach_bwv846", "m21_chopin_op6_no2"],
+    ["m21_chopin_op6_no2", "m21_joplin_maple_leaf"]
+  ]
+}

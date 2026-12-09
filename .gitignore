@@ -8,6 +8,7 @@ Thumbs.db
 
 # Python (pipeline/)
 pipeline/.venv/
+pipeline/.cache/
 pipeline/output/*.db
 pipeline/data/raw/
 __pycache__/
@@ -22,6 +23,7 @@ engine/pkg/
 # Frontend (frontend/)
 frontend/node_modules/
 frontend/dist/
+frontend/public/corpus.db
 frontend/src/wasm-pkg/
 frontend/.features-gen/
 frontend/playwright-report/

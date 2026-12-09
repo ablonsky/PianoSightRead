@@ -184,8 +184,12 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
     difficulty_rating = round(max(450.0, min(2250.0, raw_score)), 1)
     grade_band = _rating_to_grade_band(difficulty_rating)
 
-    # Skill tags for weakness tracking
+    # Skill tags for weakness tracking & hand-variety selection
     skill_tags: list[str] = []
+    if lh_notes == 0 and rh_notes > 0:
+        skill_tags.append("rh_only")
+    elif rh_notes == 0 and lh_notes > 0:
+        skill_tags.append("lh_only")
     if key_fifths >= 3:
         skill_tags.append("sharp_keys")
     elif key_fifths <= -3:
@@ -198,24 +202,54 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
         skill_tags.append("compound_meter")
     if max_chord_size >= 3:
         skill_tags.append("chords_3plus")
-    if lh_note_ratio >= 0.42:
+    if lh_note_ratio >= 0.42 and rh_notes > 0:
         skill_tags.append("lh_density")
     if leap_rate >= 0.15:
         skill_tags.append("wide_leaps")
-    if hand_independence >= 0.45:
+    if hand_independence >= 0.45 and both_hands_simultaneous:
         skill_tags.append("hand_independence")
-    if not skill_tags:
+    if not skill_tags or all(t in ("rh_only", "lh_only") for t in skill_tags):
         skill_tags.append("fundamentals")
 
-    # Sensible sight-reading BPM derived from tempo marking or density-clamped default
+    # Authentic sight-reading BPM: honor explicit score tempo first; otherwise derive from meter,
+    # harmonic density, and rhythmic texture rather than falling back to one flat constant.
     mm = excerpt.recurse().getElementsByClass(tempo.MetronomeMark).first()
-    base_bpm = int(mm.number) if (mm is not None and mm.number is not None) else 92
-    if shortest_rank >= 3 or notes_per_beat >= 4.0:
-        suggested_bpm = max(56, min(84, int(base_bpm * 0.78)))
-    elif notes_per_beat >= 2.5:
-        suggested_bpm = max(64, min(96, int(base_bpm * 0.85)))
+    explicit_bpm = mm.getQuarterBPM() if mm is not None else None
+    if explicit_bpm is not None and explicit_bpm > 0:
+        raw_bpm = float(explicit_bpm)
+        if shortest_rank >= 3 or notes_per_beat >= 4.0:
+            suggested_bpm = max(56, min(92, round(raw_bpm * 0.80)))
+        elif notes_per_beat >= 2.5:
+            suggested_bpm = max(62, min(108, round(raw_bpm * 0.88)))
+        else:
+            suggested_bpm = max(60, min(126, round(raw_bpm)))
     else:
-        suggested_bpm = max(72, min(108, base_bpm))
+        # Derive musically authentic tempo from meter, chordal texture, and rhythmic density
+        if compound_meter:
+            # 6/8 lullabies, sicilianas, and folk tunes
+            base = 82.0 - notes_per_beat * 4.5
+        elif ts_num == 2 and ts_den == 4:
+            # Lively 2/4 marches & folk dances
+            base = 112.0 - notes_per_beat * 6.5
+        elif ts_num == 3 and ts_den == 4:
+            # 3/4 minuets, waltzes & lyric airs
+            base = 104.0 - notes_per_beat * 7.0
+        else:
+            # 4/4 / 2/2 hymns, chorales, and melodies
+            base = 98.0 - notes_per_beat * 7.5
+
+        if max_chord_size >= 2 and both_hands_simultaneous:
+            base -= 8.0
+        if shortest_rank >= 3:
+            base -= 14.0
+        elif shortest_rank == 2:
+            base -= 4.0
+        if mode == "minor":
+            base -= 6.0
+
+        # Round to clean metronome notches (multiples of 2 BPM) within comfortable sight-reading bounds
+        clamped = max(60.0, min(116.0, base))
+        suggested_bpm = int(round(clamped / 2.0) * 2)
 
     return ExcerptAnalysis(
         key_fifths=key_fifths,

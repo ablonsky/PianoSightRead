@@ -68,8 +68,12 @@ def _merge_two_voices_to_part(
     return merged
 
 
-def _normalize_single_line_to_grand_staff(melody_part: stream.Part) -> tuple[stream.Part, stream.Part]:
-    """Place a single-staff traditional melody on the treble staff with matching bass rests."""
+def _normalize_single_line_to_grand_staff(
+    melody_part: stream.Part,
+    *,
+    target_hand: str = "rh",
+) -> tuple[stream.Part, stream.Part]:
+    """Place a single-staff traditional melody on treble (RH) or bass (LH, down an octave) with rests opposite."""
     rh = stream.Part(id="RH")
     lh = stream.Part(id="LH")
     rh.insert(0, instrument.Piano())
@@ -79,6 +83,18 @@ def _normalize_single_line_to_grand_staff(melody_part: stream.Part) -> tuple[str
     first_ks = melody_part.recurse().getElementsByClass("KeySignature").first()
     first_ts = melody_part.recurse().getElementsByClass(meter.TimeSignature).first()
     current_bar_qlen = float(first_ts.barDuration.quarterLength) if first_ts is not None else 4.0
+
+    # For LH placement, transpose down 1 octave (or 2 if very high) so melody sits comfortably on Bass Clef
+    lh_transpose_semitones = 0
+    if target_hand == "lh":
+        pitches = [
+            n.pitch.midi
+            for n in melody_part.recurse().notes
+            if isinstance(n, note.Note) and not n.duration.isGrace
+        ]
+        if pitches:
+            mean_pitch = sum(pitches) / len(pitches)
+            lh_transpose_semitones = -24 if mean_pitch >= 74 else -12
 
     for idx, src_m in enumerate(measures):
         m_rh = stream.Measure(number=idx + 1)
@@ -105,16 +121,21 @@ def _normalize_single_line_to_grand_staff(melody_part: stream.Part) -> tuple[str
                 m_lh.insert(0, copy.deepcopy(src_m.timeSignature))
                 current_bar_qlen = float(src_m.timeSignature.barDuration.quarterLength)
 
+        active_measure = m_lh if target_hand == "lh" else m_rh
+        rest_measure = m_rh if target_hand == "lh" else m_lh
+
         for el in src_m.notesAndRests:
             cloned = copy.deepcopy(el)
             if isinstance(cloned, (note.Note, chord.Chord)):
                 cloned.lyrics = []
-            m_rh.insert(el.offset, cloned)
+                if lh_transpose_semitones != 0:
+                    cloned.transpose(lh_transpose_semitones, inPlace=True)
+            active_measure.insert(el.offset, cloned)
 
         bar_qlen = float(src_m.duration.quarterLength)
         if bar_qlen <= 0.0:
             bar_qlen = current_bar_qlen
-        m_lh.insert(0, note.Rest(quarterLength=bar_qlen))
+        rest_measure.insert(0, note.Rest(quarterLength=bar_qlen))
 
         rh.append(m_rh)
         lh.append(m_lh)
@@ -122,11 +143,25 @@ def _normalize_single_line_to_grand_staff(melody_part: stream.Part) -> tuple[str
     return rh, lh
 
 
-def normalize_to_grand_staff(raw_score: stream.Score) -> stream.Score:
+def _sanitize_part_elements(part: stream.Part) -> None:
+    """Remove grace notes (0-duration) and vocal lyrics so notation stays crisp for sight-reading."""
+    for container in [part, *part.recurse().getElementsByClass((stream.Measure, stream.Voice))]:
+        for el in list(container.notes):
+            if el.duration.isGrace or float(el.duration.quarterLength) <= 0.0:
+                container.remove(el)
+            else:
+                el.lyrics = []
+
+
+def normalize_to_grand_staff(
+    raw_score: stream.Score,
+    *,
+    single_line_hand: str = "rh",
+) -> stream.Score:
     """Normalize a 1-staff melody, 2-part piano score, or 4-part SATB chorale into a 2-staff Piano Score."""
     parts = list(raw_score.parts)
     if len(parts) == 1:
-        rh, lh = _normalize_single_line_to_grand_staff(parts[0])
+        rh, lh = _normalize_single_line_to_grand_staff(parts[0], target_hand=single_line_hand)
     elif len(parts) == 2:
         rh = copy.deepcopy(parts[0])
         lh = copy.deepcopy(parts[1])
@@ -142,6 +177,9 @@ def normalize_to_grand_staff(raw_score: stream.Score) -> stream.Score:
         lh = _merge_two_voices_to_part(parts[2], parts[3], "LH", clef.BassClef())
     else:
         raise ScoreValidationError(f"Expected 1 melody staff, 2 piano staves, or 4 SATB parts, got {len(parts)}")
+
+    _sanitize_part_elements(rh)
+    _sanitize_part_elements(lh)
 
     rh_measures = list(rh.getElementsByClass(stream.Measure))
     lh_measures = list(lh.getElementsByClass(stream.Measure))

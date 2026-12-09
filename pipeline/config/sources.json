@@ -1,0 +1,165 @@
+{
+  "description": "Curated 100% real human-composed public-domain solo piano scores for PianoSightRead full corpus.",
+  "manifest_scores": [
+    {
+      "work_id": "pd_greensleeves_easy",
+      "title": "Greensleeves",
+      "composer": "Traditional English Folk Song",
+      "era": "Renaissance / Folk",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Greensleeves_for_Piano_easy_and_beautiful.mxl",
+      "max_excerpts": 4
+    },
+    {
+      "work_id": "pd_petzold_minuet_g",
+      "title": "Minuet in G Major, BWV Anh. 114",
+      "composer": "Christian Petzold",
+      "era": "Baroque",
+      "source": "MuseTrainer Public Domain Library (Anna Magdalena Notebook)",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Bach_Minuet_in_G_Major_BWV_Anh._114.mxl",
+      "max_excerpts": 4
+    },
+    {
+      "work_id": "pd_beethoven_ode_to_joy_easy",
+      "title": "Ode to Joy (Symphony No. 9 Theme, Easy Piano)",
+      "composer": "Ludwig van Beethoven",
+      "era": "Classical",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Ode_to_Joy_Easy_variation.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_leontovych_carol_bells_easy",
+      "title": "Carol of the Bells (Easy Piano)",
+      "composer": "Mykola Leontovych",
+      "era": "Christmas / Traditional",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Carol_of_the_Bells_easy_piano.mxl",
+      "max_excerpts": 4
+    },
+    {
+      "work_id": "pd_pachelbel_canon_d_easy",
+      "title": "Canon in D (Easy Piano)",
+      "composer": "Johann Pachelbel",
+      "era": "Baroque",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Canon_in_D_easy.mxl",
+      "max_excerpts": 4
+    },
+    {
+      "work_id": "pd_beethoven_fur_elise_beg",
+      "title": "Für Elise, WoO 59 (Beginner Piano)",
+      "composer": "Ludwig van Beethoven",
+      "era": "Classical",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Fur_Elise_-_Beethoven_-_for_beginner_piano.mxl",
+      "max_excerpts": 4
+    },
+    {
+      "work_id": "pd_beethoven_danse_villageoise",
+      "title": "Danse Villageoise, WoO 15",
+      "composer": "Ludwig van Beethoven",
+      "era": "Classical",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/DANSE_VILLAGEOISE_Beethoven.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_hill_happy_birthday_c",
+      "title": "Happy Birthday to You (in C Major)",
+      "composer": "Patty & Mildred J. Hill",
+      "era": "Traditional",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Happy_Birthday_To_You_C_Major.mxl",
+      "max_excerpts": 2
+    },
+    {
+      "work_id": "pd_mozart_twinkle_k265",
+      "title": "Variations on 'Ah! vous dirai-je, maman', K. 265",
+      "composer": "Wolfgang Amadeus Mozart",
+      "era": "Classical",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/12_Variations_of_Twinkle_Twinkle_Little_Star.mxl",
+      "max_excerpts": 4
+    },
+    {
+      "work_id": "pd_satie_gymnopedie_1",
+      "title": "Gymnopédie No. 1",
+      "composer": "Erik Satie",
+      "era": "Impressionist",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Erik_Satie_-_Gymnopedie_No.1.mxl",
+      "max_excerpts": 4
+    },
+    {
+      "work_id": "pd_satie_gnossienne_1",
+      "title": "Gnossienne No. 1",
+      "composer": "Erik Satie",
+      "era": "Impressionist",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Gnossienne_No._1.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_tchaikovsky_sugar_plum",
+      "title": "Dance of the Sugar Plum Fairy (The Nutcracker)",
+      "composer": "Pyotr Ilyich Tchaikovsky",
+      "era": "Christmas / Romantic",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Dance_of_the_sugar_plum_fairy.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_chopin_nocturne_9_2_easy",
+      "title": "Nocturne in E-flat Major, Op. 9 No. 2 (Easy Piano)",
+      "composer": "Frédéric Chopin",
+      "era": "Romantic",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Nocturne_in_E-flat_Major_Op._9_No._2_Easy.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_chopin_prelude_28_4",
+      "title": "Prelude in E Minor, Op. 28 No. 4",
+      "composer": "Frédéric Chopin",
+      "era": "Romantic",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Prlude_Opus_28_No._4_in_E_Minor__Chopin.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_chopin_waltz_a_minor",
+      "title": "Waltz in A Minor, B. 150 (KK IVb/11)",
+      "composer": "Frédéric Chopin",
+      "era": "Romantic",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Waltz_in_A_MinorChopin.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_joplin_entertainer",
+      "title": "The Entertainer (1902)",
+      "composer": "Scott Joplin",
+      "era": "Ragtime",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/The_Entertainer_-_Scott_Joplin_-_1902.mxl",
+      "max_excerpts": 2
+    }
+  ]
+}

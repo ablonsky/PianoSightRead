@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 from dataclasses import dataclass
 
-from music21 import bar, clef, instrument, key, layout, meter, stream
+from music21 import bar, chord, clef, instrument, key, layout, meter, stream, tempo
 
 from sightread_pipeline.clean import ScoreValidationError, validate_excerpt_playable
 
@@ -84,6 +85,14 @@ def _build_slice(
     active_ts = _latest_context(
         rh_measures, start_idx, meter.TimeSignature, meter.TimeSignature("4/4")
     )
+    # Preserve the parent score's active tempo marking on bar 1 of every slice
+    active_tempo = None
+    for m in rh_measures[: start_idx + 1]:
+        marks = list(m.recurse().getElementsByClass(tempo.MetronomeMark))
+        if marks:
+            active_tempo = marks[-1]
+    if active_tempo is None:
+        active_tempo = grand_staff.recurse().getElementsByClass(tempo.MetronomeMark).first()
 
     for offset_idx, src_idx in enumerate(range(start_idx, end_idx + 1)):
         m_rh = copy.deepcopy(rh_measures[src_idx])
@@ -107,6 +116,10 @@ def _build_slice(
                 m_rh.insert(0, copy.deepcopy(active_ts))
             if not list(m_lh.getElementsByClass(meter.TimeSignature)):
                 m_lh.insert(0, copy.deepcopy(active_ts))
+            if active_tempo is not None and not list(
+                m_rh.recurse().getElementsByClass(tempo.MetronomeMark)
+            ):
+                m_rh.insert(0, copy.deepcopy(active_tempo))
 
         out_rh.append(m_rh)
         out_lh.append(m_lh)
@@ -182,3 +195,24 @@ def slice_score_into_excerpts(
         pos += window_measures
 
     return excerpts
+
+
+def excerpt_contour_hash(excerpt: stream.Score) -> str:
+    """Compute a deterministic pitch+rhythm contour hash for deduplicating repeated sections."""
+    tokens: list[str] = []
+    for staff_idx, part in enumerate(list(excerpt.parts)[:2], start=1):
+        for m_idx, m in enumerate(part.getElementsByClass(stream.Measure)):
+            for el in m.recurse().notes:
+                if el.tie is not None and el.tie.type in ("stop", "continue"):
+                    continue
+                onset_bucket = round(float(el.offset) * 12)
+                dur_bucket = round(float(el.duration.quarterLength) * 12)
+                pitches = (
+                    sorted(p.midi for p in el.pitches)
+                    if isinstance(el, chord.Chord)
+                    else [el.pitch.midi]
+                )
+                pitch_str = ",".join(str(p) for p in pitches)
+                tokens.append(f"{staff_idx}:{m_idx}:{onset_bucket}:{dur_bucket}:{pitch_str}")
+    payload = "|".join(tokens).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()[:16]

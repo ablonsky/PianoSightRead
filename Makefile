@@ -1,4 +1,4 @@
-.PHONY: help dev wasm build corpus-dev corpus_dev deploy deploy-check \
+.PHONY: help dev wasm build corpus-dev corpus_dev corpus-full corpus_full deploy deploy-check \
 	test test-back test_back test-pipeline test_pipeline test-front test_front test-behavior test_behavior \
 	patch minor-release major-release release release-patch release_patch release-minor release_minor release-major release_major release-dry
 
@@ -11,6 +11,7 @@ help:
 	@echo "  make dev                  Build WASM and start frontend Vite dev server"
 	@echo "  make wasm                 Compile Rust core engine to frontend/src/wasm-pkg"
 	@echo "  make corpus-dev           Build starter offline frontend/public/corpus_dev.db"
+	@echo "  make corpus-full          Build full lower-grade-focused frontend/public/corpus.db + QA report"
 	@echo "  make build                Build Rust WASM + production frontend bundle"
 	@echo ""
 	@echo "Testing:"
@@ -43,6 +44,11 @@ corpus-dev:
 	uv run --directory pipeline sightread-pipeline build-dev --output ../frontend/public/corpus_dev.db
 
 corpus_dev: corpus-dev
+
+corpus-full:
+	uv run --directory pipeline sightread-pipeline build-full --output ../frontend/public/corpus.db --report .cache/corpus_qa.md
+
+corpus_full: corpus-full
 
 dev: wasm
 	pnpm --dir frontend dev

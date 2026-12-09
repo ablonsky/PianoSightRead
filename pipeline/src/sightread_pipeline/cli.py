@@ -10,6 +10,12 @@ import music21
 
 from sightread_pipeline import CORPUS_SCHEMA_VERSION, __version__
 from sightread_pipeline.ingest.dev_corpus import build_dev_corpus
+from sightread_pipeline.ingest.full_corpus import (
+    DEFAULT_ANCHORS_PATH,
+    DEFAULT_CACHE_DIR,
+    DEFAULT_MANIFEST_PATH,
+    build_full_corpus,
+)
 
 
 def pipeline_info() -> dict[str, object]:
@@ -42,6 +48,46 @@ def main(argv: list[str] | None = None) -> int:
         help="Destination path for corpus_dev.db",
     )
 
+    full_parser = subparsers.add_parser(
+        "build-full",
+        help="Build full lower-grade-focused public-domain corpus.db and QA report",
+    )
+    full_parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("../frontend/public/corpus.db"),
+        help="Destination path for production corpus.db",
+    )
+    full_parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=DEFAULT_MANIFEST_PATH,
+        help="Path to curated public-domain sources.json manifest",
+    )
+    full_parser.add_argument(
+        "--anchors",
+        type=Path,
+        default=DEFAULT_ANCHORS_PATH,
+        help="Path to calibration_anchors.json",
+    )
+    full_parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help="Local download cache directory for fetched public-domain scores",
+    )
+    full_parser.add_argument(
+        "--report",
+        type=Path,
+        default=Path(".cache/corpus_qa.md"),
+        help="Destination path for Markdown QA report",
+    )
+    full_parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Do not download uncached manifest scores (use bundled music21 + local cache only)",
+    )
+
     args = parser.parse_args(argv)
     cmd = args.command or "info"
 
@@ -51,6 +97,18 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd == "build-dev":
         summary = build_dev_corpus(args.output)
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if cmd == "build-full":
+        summary = build_full_corpus(
+            args.output,
+            manifest_path=args.manifest,
+            anchors_path=args.anchors,
+            cache_dir=args.cache_dir,
+            report_path=args.report,
+            allow_download=not args.offline,
+        )
         print(json.dumps(summary, indent=2))
         return 0
 

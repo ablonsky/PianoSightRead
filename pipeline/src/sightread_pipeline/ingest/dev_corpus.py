@@ -260,14 +260,15 @@ def build_dev_corpus(output_path: Path) -> dict[str, object]:
     excerpts: list[ExcerptRecord] = []
 
     opus_cache: dict[str, stream.Opus] = {}
-    for folk in DEV_FOLK_SOURCES:
+    for folk_idx, folk in enumerate(DEV_FOLK_SOURCES):
         if folk.opus_path not in opus_cache:
             parsed = corpus.parse(folk.opus_path)
             if not isinstance(parsed, stream.Opus):
                 raise TypeError(f"Expected stream.Opus for {folk.opus_path}")
             opus_cache[folk.opus_path] = parsed
         raw_melody = opus_cache[folk.opus_path].scores[folk.entry_index]
-        grand = normalize_to_grand_staff(raw_melody)
+        hand = "lh" if (folk_idx % 3 == 1) else "rh"
+        grand = normalize_to_grand_staff(raw_melody, single_line_hand=hand)
         w, exs = _process_work(
             work_id=folk.work_id,
             source=folk.source,

@@ -11,10 +11,14 @@ from pathlib import Path
 from music21 import clef, corpus, key, meter
 
 from sightread_pipeline.analyzer import analyze_excerpt
+from sightread_pipeline.calibrator import format_qa_markdown, validate_calibration_anchors
 from sightread_pipeline.clean import normalize_to_grand_staff
 from sightread_pipeline.event_extractor import extract_score_events
 from sightread_pipeline.ingest.dev_corpus import DEV_FOLK_SOURCES, build_dev_corpus
-from sightread_pipeline.slicer import slice_score_into_excerpts
+from sightread_pipeline.ingest.folk_collections import FolkOpusSpec, collect_beginner_folk_works
+from sightread_pipeline.ingest.full_corpus import DEFAULT_ANCHORS_PATH, DEFAULT_MANIFEST_PATH
+from sightread_pipeline.ingest.manifest_scores import load_manifest_specs
+from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
 
 def test_normalizes_four_part_bach_chorale_to_grand_staff() -> None:
@@ -124,3 +128,55 @@ def test_build_dev_corpus_creates_valid_sqlite_with_mxl_blobs(tmp_path: Path) ->
             assert len(events) >= 4
     finally:
         conn.close()
+
+
+def test_contour_hash_is_deterministic_and_sensitive_to_pitch_changes() -> None:
+    folk_entry = DEV_FOLK_SOURCES[0]
+    folk_opus = corpus.parse(folk_entry.opus_path)
+    score_a = normalize_to_grand_staff(folk_opus.scores[folk_entry.entry_index])
+    score_b = normalize_to_grand_staff(folk_opus.scores[folk_entry.entry_index])
+    assert excerpt_contour_hash(score_a) == excerpt_contour_hash(score_b)
+
+    first_note = next(iter(score_b.parts[0].recurse().notes))
+    first_note.pitch.midi += 2
+    assert excerpt_contour_hash(score_a) != excerpt_contour_hash(score_b)
+
+
+def test_folk_ingester_prioritizes_easiest_beginner_melodies() -> None:
+    works = collect_beginner_folk_works(
+        [
+            FolkOpusSpec(
+                prefix="folk_kinder",
+                opus_path="essenFolksong/kinder0.abc",
+                composer="Traditional German Folk Song",
+                source="Essen Folksong Collection (CCARH / music21)",
+                limit=8,
+            )
+        ]
+    )
+    assert len(works) == 8
+    # First melody should be quarter-note based with a narrow beginner pitch span
+    assert works[0].min_duration_ql >= 1.0
+    assert works[0].pitch_span_semitones <= 12
+
+
+def test_manifest_and_anchor_configs_parse_cleanly() -> None:
+    specs = load_manifest_specs(DEFAULT_MANIFEST_PATH)
+    assert len(specs) >= 10
+    assert any("greensleeves" in s.work_id for s in specs)
+    for spec in specs:
+        assert spec.composer.strip()
+        assert spec.source.strip()
+        assert spec.source_license == "Public Domain"
+
+    report = validate_calibration_anchors([], DEFAULT_ANCHORS_PATH)
+    assert report.all_passed is True
+    md = format_qa_markdown(
+        db_summary={"output_path": "corpus.db", "size_kb": 1.0},
+        works=[],
+        excerpts=[],
+        calibration=report,
+        duplicates_skipped=0,
+        rejections=[],
+    )
+    assert "PianoSightRead Corpus QA Report" in md
