@@ -56,6 +56,7 @@ describe('End-to-end headless practice flow (Rust WASM + corpus_dev.db + user.db
         recent_work_ids: [],
         recent_composers: [],
         recent_key_fifths: [],
+        recent_hand_modes: [],
         random_seed: 12345,
       },
     });
@@ -132,6 +133,7 @@ describe('End-to-end headless practice flow (Rust WASM + corpus_dev.db + user.db
         recent_work_ids: [detail!.workId],
         recent_composers: [detail!.composer],
         recent_key_fifths: [detail!.keyFifths],
+        recent_hand_modes: [],
         random_seed: 67890,
       },
     });

@@ -45,3 +45,9 @@ Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
     Then the sheet music stage is scrollable and the practice action bar stays inside the viewport
     When I navigate back to the Home screen
     Then the Home screen is displayed cleanly
+
+  Scenario: Progress modal displays rating trend chart and corpus coverage after a rated read
+    Given I open the PianoSightRead app
+    When I simulate a "good" rated sight-reading performance
+    And I open the Progress and Skills modal
+    Then the rating trend chart and corpus summary are visible

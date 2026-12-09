@@ -25,6 +25,23 @@ export class NativeCoreMidiTransport implements MidiTransport {
   private blePeripherals: BleMidiPeripheralInfo[] = [];
   private handles: PluginListenerHandle[] = [];
   private connected = false;
+  private lastNoteOnMsByPitch = new Map<number, number>();
+
+  private dispatchDeduplicated(events: ReturnType<typeof decodeMidiPacket>): void {
+    const DEDUP_WINDOW_MS = 35;
+    for (const ev of events) {
+      if (ev.kind === 'note_on' && ev.velocity > 0) {
+        const prevMs = this.lastNoteOnMsByPitch.get(ev.midi_pitch);
+        if (prevMs !== undefined && ev.timestamp_ms - prevMs < DEDUP_WINDOW_MS) {
+          continue;
+        }
+        this.lastNoteOnMsByPitch.set(ev.midi_pitch, ev.timestamp_ms);
+      }
+      for (const listener of this.listeners) {
+        listener(ev);
+      }
+    }
+  }
 
   isSupported(): boolean {
     return isNativeIos();
@@ -39,21 +56,13 @@ export class NativeCoreMidiTransport implements MidiTransport {
       const packetHandle = await CoreMidi.addListener('midiPacket', (packet) => {
         const ts = performance.now();
         const events = decodeMidiPacket(new Uint8Array(packet.bytes), ts);
-        for (const ev of events) {
-          for (const listener of this.listeners) {
-            listener(ev);
-          }
-        }
+        this.dispatchDeduplicated(events);
       });
 
       const blePacketHandle = await CoreMidi.addListener('bleMidiPacket', (packet) => {
         const ts = performance.now();
         const events = decodeBleMidiPacket(new Uint8Array(packet.bytes), ts);
-        for (const ev of events) {
-          for (const listener of this.listeners) {
-            listener(ev);
-          }
-        }
+        this.dispatchDeduplicated(events);
       });
 
       const devicesHandle = await CoreMidi.addListener('devicesChanged', (payload) => {

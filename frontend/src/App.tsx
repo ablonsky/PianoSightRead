@@ -85,7 +85,10 @@ export function App() {
           skills={ps.skills}
           recentAttempts={ps.recentAttempts}
           connectedPiano={connectedPiano}
+          corpusLabel={ps.corpusLabel}
           excerptCount={ps.allExcerpts.length}
+          unseenInBandCount={ps.unseenInBandCount}
+          targetWeaknesses={ps.settings.targetWeaknesses}
           ready={ps.phase !== 'LOADING' && ps.activeExcerpt !== null}
           onStartPractice={() => setScreen('practice')}
           onOpenStats={() => setShowStats(true)}
@@ -349,6 +352,11 @@ export function App() {
           grade={ps.userGrade}
           skills={ps.skills}
           recentAttempts={ps.recentAttempts}
+          corpusLabel={ps.corpusLabel}
+          totalExcerpts={ps.allExcerpts.length}
+          unseenInBandCount={ps.unseenInBandCount}
+          targetWeaknesses={ps.settings.targetWeaknesses}
+          onToggleTargetWeaknesses={(enabled) => void ps.updateSettings({ targetWeaknesses: enabled })}
           onClose={() => setShowStats(false)}
         />
       )}

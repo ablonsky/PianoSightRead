@@ -122,6 +122,15 @@ class WebSqlCorpusRepo implements CorpusRepo {
   }
 }
 
+function isSqliteHeader(bytes: Uint8Array): boolean {
+  if (bytes.length < 16) return false;
+  const sig = 'SQLite format 3\0';
+  for (let i = 0; i < sig.length; i++) {
+    if (bytes[i] !== sig.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
 /**
  * Open a bundled corpus SQLite database in the browser via fetch().
  */
@@ -130,8 +139,24 @@ export async function openWebCorpus(dbUrl = '/corpus_dev.db'): Promise<CorpusRep
   if (!response.ok) {
     throw new Error(`Failed to fetch corpus database at ${dbUrl} (${response.status})`);
   }
-  const buffer = await response.arrayBuffer();
-  return new WebSqlCorpusRepo(new SQL.Database(new Uint8Array(buffer)));
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!isSqliteHeader(bytes)) {
+    throw new Error(`Resource at ${dbUrl} is not a valid SQLite database`);
+  }
+  return new WebSqlCorpusRepo(new SQL.Database(bytes));
+}
+
+/**
+ * Prefer the full production `/corpus.db` when bundled, gracefully falling back to `/corpus_dev.db`.
+ */
+export async function openBestWebCorpus(): Promise<{ repo: CorpusRepo; corpusLabel: string }> {
+  try {
+    const repo = await openWebCorpus('/corpus.db');
+    return { repo, corpusLabel: 'Full Corpus' };
+  } catch {
+    const repo = await openWebCorpus('/corpus_dev.db');
+    return { repo, corpusLabel: 'Dev Corpus' };
+  }
 }
 
 /**

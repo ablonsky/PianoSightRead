@@ -9,7 +9,7 @@ import {
   type UserRepo,
   type UserSettings,
 } from '../adapters/db/userDb';
-import { openWebCorpus } from '../adapters/db/webSqlite';
+import { openBestWebCorpus } from '../adapters/db/webSqlite';
 import {
   createPracticeSession,
   getEngineInfo,
@@ -102,6 +102,8 @@ export function usePracticeSession() {
   const [recentAttempts, setRecentAttempts] = useState<AttemptRecord[]>([]);
 
   const [allExcerpts, setAllExcerpts] = useState<ExcerptSummary[]>([]);
+  const [corpusLabel, setCorpusLabel] = useState<string>('Corpus');
+  const [seenExcerptIds, setSeenExcerptIds] = useState<string[]>([]);
   const [activeExcerpt, setActiveExcerpt] = useState<ExcerptDetail | null>(null);
   const [selectionDecision, setSelectionDecision] = useState<SelectionDecision | null>(null);
   const [preloadedNext, setPreloadedNext] = useState<PreloadedExcerpt | null>(null);
@@ -181,6 +183,14 @@ export function usePracticeSession() {
         last_played_ms: seenMap[s.excerptId] ?? null,
       }));
 
+      const excerptById = new Map(summaries.map((s) => [s.excerptId, s]));
+      const recentHandModes = recents.slice(0, 3).map((r) => {
+        const tags = excerptById.get(r.excerptId)?.skillTags ?? [];
+        if (tags.includes('rh_only')) return 'rh_only';
+        if (tags.includes('lh_only')) return 'lh_only';
+        return 'two_hands';
+      });
+
       const decision = selectNextExcerpt({
         profile: currentProfile,
         skills: currentSkills,
@@ -190,6 +200,7 @@ export function usePracticeSession() {
           recent_work_ids: recents.slice(0, 3).map((r) => r.workId),
           recent_composers: recents.slice(0, 3).map((r) => r.composer),
           recent_key_fifths: recents.slice(0, 3).map((r) => r.keyFifths),
+          recent_hand_modes: recentHandModes,
           random_seed: Date.now() + currentProfile.attempts_count * 997,
         },
       });
@@ -228,15 +239,17 @@ export function usePracticeSession() {
       bpmUsed: excerpt.suggestedBpm,
     });
 
-    const [nextProfile, nextSkills, nextRecents] = await Promise.all([
+    const [nextProfile, nextSkills, nextRecents, nextSeenMap] = await Promise.all([
       userRepo.getProfile(),
       userRepo.getSkillStats(),
-      userRepo.getRecentAttempts(20),
+      userRepo.getRecentAttempts(30),
+      userRepo.getSeenExcerptTimestamps(),
     ]);
 
     setProfile(nextProfile);
     setSkills(nextSkills);
     setRecentAttempts(nextRecents);
+    setSeenExcerptIds(Object.keys(nextSeenMap));
 
     // Silently preload the next sight-reading excerpt in memory WITHOUT changing the Review screen!
     setPreloadedNext(null);
@@ -346,8 +359,9 @@ export function usePracticeSession() {
         .catch(() => {});
     }
 
-    Promise.all([initEngine(), openWebCorpus('/corpus_dev.db'), openWebUserRepo()])
-      .then(async ([, corpus, userRepo]) => {
+    Promise.all([initEngine(), openBestWebCorpus(), openWebUserRepo()])
+      .then(async ([, corpusBundle, userRepo]) => {
+        const { repo: corpus, corpusLabel: loadedLabel } = corpusBundle;
         if (!active) {
           corpus.close();
           userRepo.close();
@@ -362,18 +376,22 @@ export function usePracticeSession() {
           throw new Error(`Schema mismatch: DB v${dbSchema} != Engine v${info.corpus_schema_version}`);
         }
 
-        const [summaries, userProfile, userSkills, userSettings, recents] = await Promise.all([
-          corpus.listExcerpts(),
-          userRepo.getProfile(),
-          userRepo.getSkillStats(),
-          userRepo.getSettings(),
-          userRepo.getRecentAttempts(20),
-        ]);
+        const [summaries, userProfile, userSkills, userSettings, recents, seenMap] =
+          await Promise.all([
+            corpus.listExcerpts(),
+            userRepo.getProfile(),
+            userRepo.getSkillStats(),
+            userRepo.getSettings(),
+            userRepo.getRecentAttempts(30),
+            userRepo.getSeenExcerptTimestamps(),
+          ]);
 
         if (!active) return;
         allExcerptsRef.current = summaries;
         setEngineInfo(info);
+        setCorpusLabel(loadedLabel);
         setAllExcerpts(summaries);
+        setSeenExcerptIds(Object.keys(seenMap));
         setProfile(userProfile);
         setSkills(userSkills);
         setSettings(userSettings);
@@ -812,12 +830,19 @@ export function usePracticeSession() {
   }, []);
 
   const userGrade: GradeDisplay | null = engineInfo ? getGradeBand(profile.rating) : null;
+  const seenSet = new Set(seenExcerptIds);
+  const unseenInBandCount = userGrade
+    ? allExcerpts.filter((ex) => ex.gradeBand === userGrade.band && !seenSet.has(ex.excerptId))
+        .length
+    : allExcerpts.length;
 
   return {
     phase,
     activeMode,
     error,
     engineInfo,
+    corpusLabel,
+    unseenInBandCount,
     profile,
     userGrade,
     skills,

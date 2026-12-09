@@ -186,3 +186,15 @@ Then('the Home screen is displayed cleanly', async ({ page }) => {
   await expect(page.getByTestId('home-screen')).toBeVisible();
   await expect(page.getByTestId('home-start-practice-btn')).toBeEnabled();
 });
+
+When('I open the Progress and Skills modal', async ({ page }) => {
+  await page.getByTestId('open-stats-btn').click();
+  await expect(page.getByTestId('stats-modal')).toBeVisible();
+});
+
+Then('the rating trend chart and corpus summary are visible', async ({ page }) => {
+  await expect(page.getByTestId('rating-trend-chart')).toBeVisible();
+  await expect(page.locator('[data-testid="rating-trend-chart"] polyline')).toBeVisible();
+  await expect(page.getByTestId('stats-corpus-summary')).toContainText('excerpts');
+  await expect(page.getByTestId('stats-target-weaknesses-toggle')).toBeVisible();
+});

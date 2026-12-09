@@ -1,6 +1,7 @@
 import type { AttemptRecord } from '../adapters/db/userDb';
 import type { EngineInfo, GradeDisplay, SkillStat, UserProfile } from '../adapters/engine';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
+import { SKILL_LABELS } from '../components/StatsModal';
 
 export interface HomeScreenProps {
   engineInfo: EngineInfo | null;
@@ -10,7 +11,10 @@ export interface HomeScreenProps {
   skills: SkillStat[];
   recentAttempts: AttemptRecord[];
   connectedPiano: MidiDeviceInfo | null;
+  corpusLabel: string;
   excerptCount: number;
+  unseenInBandCount: number;
+  targetWeaknesses: boolean;
   ready: boolean;
   onStartPractice: () => void;
   onOpenStats: () => void;
@@ -25,7 +29,10 @@ export function HomeScreen({
   skills,
   recentAttempts,
   connectedPiano,
+  corpusLabel,
   excerptCount,
+  unseenInBandCount,
+  targetWeaknesses,
   ready,
   onStartPractice,
   onOpenStats,
@@ -54,7 +61,7 @@ export function HomeScreen({
             {error
               ? `Error: ${error}`
               : engineInfo
-                ? `${engineInfo.name} v${engineInfo.version} · ${excerptCount} Excerpts`
+                ? `${engineInfo.name} v${engineInfo.version} · ${corpusLabel} (${excerptCount})`
                 : 'Loading Engine & Corpus...'}
           </span>
         </div>
@@ -139,14 +146,26 @@ export function HomeScreen({
           </div>
 
           <div className="home-stat-card">
+            <span className="metric-label">Repertoire ({corpusLabel})</span>
+            <strong className="home-stat-value">{excerptCount} Excerpts</strong>
+            <span className="muted-copy">
+              {userGrade
+                ? `${unseenInBandCount} unseen in ${userGrade.label}`
+                : '100% public-domain human music'}
+            </span>
+          </div>
+
+          <div className="home-stat-card">
             <span className="metric-label">Focus Area</span>
             <strong className="home-stat-value">
-              {weakestSkill ? weakestSkill.skill_tag.replace('_', ' ') : 'Balanced'}
+              {weakestSkill ? (SKILL_LABELS[weakestSkill.skill_tag] ?? weakestSkill.skill_tag) : 'Balanced'}
             </strong>
             <span className="muted-copy">
               {weakestSkill
-                ? `${Math.round(weakestSkill.ema_accuracy * 100)}% recent accuracy`
-                : 'Complete a few reads to track skill strengths'}
+                ? `${Math.round(weakestSkill.ema_accuracy * 100)}% accuracy${targetWeaknesses ? ' · Targeting' : ''}`
+                : targetWeaknesses
+                  ? 'Target Weaknesses enabled'
+                  : 'Complete a few reads to track skill strengths'}
             </span>
           </div>
         </section>
