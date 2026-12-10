@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { getMetronomePulse } from './adapters/audio/meter';
 import { DevMidiSimulator } from './components/DevMidiSimulator';
 import { ReviewDrawer } from './components/ReviewDrawer';
 import { SettingsModal } from './components/SettingsModal';
@@ -73,6 +74,17 @@ export function App() {
   const connectedPiano = ps.midiDevices.find((d) => d.source !== 'mock') ?? null;
   const activeExcerptPlayed = Boolean(
     ps.activeExcerpt && ps.playSummaries[ps.activeExcerpt.excerptId],
+  );
+  const activePulse = useMemo(
+    () =>
+      ps.activeExcerpt
+        ? getMetronomePulse(
+            ps.activeExcerpt.timeSigNum,
+            ps.activeExcerpt.timeSigDen,
+            ps.activeBpm,
+          )
+        : null,
+    [ps.activeExcerpt, ps.activeBpm],
   );
 
   function handleGoHome() {
@@ -234,7 +246,40 @@ export function App() {
                   Excerpt Grade {ps.activeExcerpt.gradeBand} (
                   {Math.round(ps.activeExcerpt.difficultyRating)})
                 </span>
-                <span className="badge">♩ = {ps.activeExcerpt.suggestedBpm}</span>
+                <div className="tempo-stepper" data-testid="tempo-stepper">
+                  <button
+                    type="button"
+                    className="tempo-step-btn"
+                    aria-label="Decrease tempo by 5 BPM"
+                    disabled={isBusyPlaying || ps.activeBpm <= 40}
+                    onClick={() => ps.adjustTempo(-5)}
+                  >
+                    −
+                  </button>
+                  <span className="tempo-value" data-testid="tempo-value">
+                    {activePulse?.tempoBadge ?? `♩ = ${ps.activeBpm}`}
+                  </span>
+                  <button
+                    type="button"
+                    className="tempo-step-btn"
+                    aria-label="Increase tempo by 5 BPM"
+                    disabled={isBusyPlaying || ps.activeBpm >= 160}
+                    onClick={() => ps.adjustTempo(5)}
+                  >
+                    +
+                  </button>
+                  {ps.tempoOverrideBpm !== null && (
+                    <button
+                      type="button"
+                      className="tempo-reset-btn"
+                      title={`Reset to default (${ps.activeExcerpt.suggestedBpm} BPM)`}
+                      disabled={isBusyPlaying}
+                      onClick={ps.resetTempo}
+                    >
+                      ↺
+                    </button>
+                  )}
+                </div>
                 <span className="badge">
                   {ps.activeExcerpt.timeSigNum}/{ps.activeExcerpt.timeSigDen}
                 </span>
@@ -251,18 +296,20 @@ export function App() {
           {ps.phase === 'COUNT_IN' && (
             <div className="count-in-banner" data-testid="count-in-banner">
               <span className="count-in-label">
-                Count-In ({ps.activeExcerpt?.timeSigNum ?? 4}/{ps.activeExcerpt?.timeSigDen ?? 4}):
+                Count-In ({ps.activeExcerpt?.timeSigNum ?? 4}/{ps.activeExcerpt?.timeSigDen ?? 4}
+                {activePulse ? ` · ${activePulse.pulseLabel}` : ''}):
               </span>
               <div className="count-in-beats">
-                {Array.from({ length: ps.activeExcerpt?.timeSigNum ?? 4 }, (_, idx) => {
+                {Array.from({ length: activePulse?.clicksPerBar ?? 4 }, (_, idx) => {
                   const beatNum = idx + 1;
                   const isActive = ps.countInBeat === beatNum;
+                  const isSecondary = activePulse?.secondaryAccentBeat === beatNum;
                   return (
                     <span
                       key={beatNum}
                       className={`beat-dot ${beatNum === 1 ? 'beat-accent' : ''} ${
-                        isActive ? 'beat-active' : ''
-                      }`}
+                        isSecondary ? 'beat-secondary' : ''
+                      } ${isActive ? 'beat-active' : ''}`}
                     >
                       {beatNum}
                     </span>
@@ -321,7 +368,7 @@ export function App() {
                           disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
                           onClick={() => ps.startTempoSession('unrated_tempo')}
                         >
-                          ▶ Start Count-In (Unrated)
+                          ▶ Start (Unrated)
                         </button>
                         {!activeExcerptPlayed && (
                           <button
@@ -331,7 +378,7 @@ export function App() {
                             disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
                             onClick={() => ps.startTempoSession('rated_tempo')}
                           >
-                            ★ Play Rated (Unseen)
+                            ★ Play Rated
                           </button>
                         )}
                       </>
@@ -343,7 +390,7 @@ export function App() {
                         disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
                         onClick={() => ps.startTempoSession('rated_tempo')}
                       >
-                        ▶ Start Count-In (Rated)
+                        ▶ Start (Rated)
                       </button>
                     )}
                     <button
@@ -353,7 +400,7 @@ export function App() {
                       disabled={!ps.activeExcerpt || mappedNoteIds.length === 0}
                       onClick={ps.startWaitMode}
                     >
-                      Wait Mode (Unrated)
+                      Wait Mode
                     </button>
                     <button
                       type="button"
@@ -365,7 +412,7 @@ export function App() {
                         void ps.loadNextExcerpt();
                       }}
                     >
-                      Skip / Next Excerpt →
+                      Next →
                     </button>
                   </>
                 )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getMetronomePulse } from '../adapters/audio/meter';
 import type { LeadSheetDetail, LeadSheetSummary } from '../adapters/db/types';
 import type { LeadSheetPlaySummary, SaveLeadSheetAttemptInput } from '../adapters/db/userDb';
 import {
@@ -25,6 +26,7 @@ export interface ChordReadingScreenProps {
   startMetronomeCountIn: (opts: {
     bpm: number;
     beatsPerBar: number;
+    secondaryAccentBeat?: number;
     continuousAfterCountIn: boolean;
     onBeat: (beatNum: number, isCountIn: boolean) => void;
     onPlayStart: (startPerfMs: number) => void;
@@ -80,6 +82,7 @@ export function ChordReadingScreen({
   const [phase, setPhase] = useState<ChordPhase>('PREVIEW');
   const [countInBeat, setCountInBeat] = useState<number>(0);
   const [transpose, setTranspose] = useState<number>(0);
+  const [tempoOverrideBpm, setTempoOverrideBpm] = useState<number | null>(null);
   const [noteGrades, setNoteGrades] = useState<Record<string, NoteGradeColor>>({});
   const [lastResult, setLastResult] = useState<ChordReadingResult | null>(null);
 
@@ -97,6 +100,8 @@ export function ChordReadingScreen({
   activeSheetRef.current = activeSheet;
   const transposeRef = useRef<number>(0);
   transposeRef.current = transpose;
+  const tempoOverrideRef = useRef<number | null>(null);
+  tempoOverrideRef.current = tempoOverrideBpm;
 
   const stopPlayback = useCallback(() => {
     stopMetronome();
@@ -117,6 +122,7 @@ export function ChordReadingScreen({
       setLastResult(null);
       setCountInBeat(0);
       setTranspose(0);
+      setTempoOverrideBpm(null);
       setPhase('PREVIEW');
       const detail = await loadLeadSheetDetail(id);
       if (detail) {
@@ -199,16 +205,19 @@ export function ChordReadingScreen({
     setCountInBeat(1);
     setPhase('COUNT_IN');
 
+    const bpm = Math.max(40, Math.min(160, tempoOverrideRef.current ?? sheet.suggestedBpm));
+    const pulse = getMetronomePulse(sheet.timeSigNum, sheet.timeSigDen, bpm);
+
     const session = createChordReadingSession(
       {
         lead_sheet_id: sheet.leadSheetId,
-        suggested_bpm: sheet.suggestedBpm,
+        suggested_bpm: bpm,
         transpose_semitones: transposeRef.current,
         melody_notes: sheet.melodyEvents,
         chords: sheet.chordEvents,
       },
       {
-        bpm: sheet.suggestedBpm,
+        bpm,
         live_coloring: liveColoring,
         continuous_metronome: continuousMetronome,
       },
@@ -216,8 +225,9 @@ export function ChordReadingScreen({
     sessionRef.current = session;
 
     startMetronomeCountIn({
-      bpm: sheet.suggestedBpm,
-      beatsPerBar: sheet.timeSigNum,
+      bpm: pulse.clickBpm,
+      beatsPerBar: pulse.clicksPerBar,
+      secondaryAccentBeat: pulse.secondaryAccentBeat,
       continuousAfterCountIn: continuousMetronome,
       onBeat: (beatNum, isCountIn) => {
         if (isCountIn) setCountInBeat(beatNum);
@@ -279,17 +289,18 @@ export function ChordReadingScreen({
     setLastResult(null);
 
     const shift = transposeRef.current;
-    const msPerBeat = 60_000 / Math.max(40, sheet.suggestedBpm);
+    const bpm = Math.max(40, Math.min(160, tempoOverrideRef.current ?? sheet.suggestedBpm));
+    const msPerBeat = 60_000 / Math.max(40, bpm);
     const session = createChordReadingSession(
       {
         lead_sheet_id: sheet.leadSheetId,
-        suggested_bpm: sheet.suggestedBpm,
+        suggested_bpm: bpm,
         transpose_semitones: shift,
         melody_notes: sheet.melodyEvents,
         chords: sheet.chordEvents,
       },
       {
-        bpm: sheet.suggestedBpm,
+        bpm,
         live_coloring: false,
         continuous_metronome: false,
       },
@@ -358,6 +369,17 @@ export function ChordReadingScreen({
   );
 
   const isBusy = phase === 'COUNT_IN' || phase === 'PLAYING';
+  const activeBpm = Math.max(
+    40,
+    Math.min(160, tempoOverrideBpm ?? activeSheet?.suggestedBpm ?? 76),
+  );
+  const activePulse = useMemo(
+    () =>
+      activeSheet
+        ? getMetronomePulse(activeSheet.timeSigNum, activeSheet.timeSigDen, activeBpm)
+        : null,
+    [activeSheet, activeBpm],
+  );
 
   return (
     <div className="app-layout" data-testid="chord-reading-screen">
@@ -518,7 +540,40 @@ export function ChordReadingScreen({
               </div>
               <div className="meta-badges">
                 <span className="badge badge-grade">Lead Sheet Grade {activeSheet.gradeBand}</span>
-                <span className="badge">♩ = {activeSheet.suggestedBpm}</span>
+                <div className="tempo-stepper" data-testid="chord-tempo-stepper">
+                  <button
+                    type="button"
+                    className="tempo-step-btn"
+                    aria-label="Decrease tempo by 5 BPM"
+                    disabled={isBusy || activeBpm <= 40}
+                    onClick={() => setTempoOverrideBpm(Math.max(40, activeBpm - 5))}
+                  >
+                    −
+                  </button>
+                  <span className="tempo-value">
+                    {activePulse?.tempoBadge ?? `♩ = ${activeBpm}`}
+                  </span>
+                  <button
+                    type="button"
+                    className="tempo-step-btn"
+                    aria-label="Increase tempo by 5 BPM"
+                    disabled={isBusy || activeBpm >= 160}
+                    onClick={() => setTempoOverrideBpm(Math.min(160, activeBpm + 5))}
+                  >
+                    +
+                  </button>
+                  {tempoOverrideBpm !== null && (
+                    <button
+                      type="button"
+                      className="tempo-reset-btn"
+                      title={`Reset to default (${activeSheet.suggestedBpm} BPM)`}
+                      disabled={isBusy}
+                      onClick={() => setTempoOverrideBpm(null)}
+                    >
+                      ↺
+                    </button>
+                  )}
+                </div>
                 <span className="badge">
                   {activeSheet.timeSigNum}/{activeSheet.timeSigDen}
                 </span>
@@ -549,17 +604,19 @@ export function ChordReadingScreen({
           {phase === 'COUNT_IN' && (
             <div className="count-in-banner" data-testid="chord-count-in-banner">
               <span className="count-in-label">
-                Count-In ({activeSheet?.timeSigNum ?? 4}/{activeSheet?.timeSigDen ?? 4}):
+                Count-In ({activeSheet?.timeSigNum ?? 4}/{activeSheet?.timeSigDen ?? 4}
+                {activePulse ? ` · ${activePulse.pulseLabel}` : ''}):
               </span>
               <div className="count-in-beats">
-                {Array.from({ length: activeSheet?.timeSigNum ?? 4 }, (_, idx) => {
+                {Array.from({ length: activePulse?.clicksPerBar ?? 4 }, (_, idx) => {
                   const beatNum = idx + 1;
+                  const isSecondary = activePulse?.secondaryAccentBeat === beatNum;
                   return (
                     <span
                       key={beatNum}
                       className={`beat-dot ${beatNum === 1 ? 'beat-accent' : ''} ${
-                        countInBeat === beatNum ? 'beat-active' : ''
-                      }`}
+                        isSecondary ? 'beat-secondary' : ''
+                      } ${countInBeat === beatNum ? 'beat-active' : ''}`}
                     >
                       {beatNum}
                     </span>
@@ -667,7 +724,7 @@ export function ChordReadingScreen({
                       disabled={!activeSheet}
                       onClick={startCountIn}
                     >
-                      ▶ Start Count-In (Melody + Any LH Voicing)
+                      ▶ Start (Melody + Chords)
                     </button>
                     <button
                       type="button"
@@ -676,7 +733,7 @@ export function ChordReadingScreen({
                       disabled={leadSheets.length <= 1}
                       onClick={loadNextUnseenSheet}
                     >
-                      Next Unseen Chart →
+                      Next Chart →
                     </button>
                     {import.meta.env.DEV && (
                       <button

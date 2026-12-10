@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getMetronomePulse } from '../adapters/audio/meter';
 import { WebAudioMetronome } from '../adapters/audio/metronome';
 import { WebAudioPianoSynth } from '../adapters/audio/synth';
 import type {
@@ -124,6 +125,7 @@ export function usePracticeSession() {
   const [preloadedNext, setPreloadedNext] = useState<PreloadedExcerpt | null>(null);
 
   const [countInBeat, setCountInBeat] = useState<number>(0);
+  const [tempoOverrideBpm, setTempoOverrideBpm] = useState<number | null>(null);
   const [activeMode, setActiveMode] = useState<SessionMode>('rated_tempo');
   const [noteGrades, setNoteGrades] = useState<Record<string, NoteGradeColor>>({});
   const [lastResult, setLastResult] = useState<SessionResult | null>(null);
@@ -153,6 +155,8 @@ export function usePracticeSession() {
   settingsRef.current = settings;
   const activeExcerptRef = useRef(activeExcerpt);
   activeExcerptRef.current = activeExcerpt;
+  const tempoOverrideRef = useRef(tempoOverrideBpm);
+  tempoOverrideRef.current = tempoOverrideBpm;
   const allExcerptsRef = useRef(allExcerpts);
   allExcerptsRef.current = allExcerpts;
 
@@ -517,17 +521,22 @@ export function usePracticeSession() {
       setPhase('COUNT_IN');
 
       const curSettings = settingsRef.current;
+      const effectiveBpm = Math.max(
+        40,
+        Math.min(160, tempoOverrideRef.current ?? excerpt.suggestedBpm),
+      );
+      const pulse = getMetronomePulse(excerpt.timeSigNum, excerpt.timeSigDen, effectiveBpm);
       const session = createPracticeSession(
         {
           excerpt_id: excerpt.excerptId,
           difficulty_rating: excerpt.difficultyRating,
-          suggested_bpm: excerpt.suggestedBpm,
+          suggested_bpm: effectiveBpm,
           skill_tags: excerpt.skillTags,
           notes: excerpt.scoreEvents,
         },
         {
           mode,
-          bpm: excerpt.suggestedBpm,
+          bpm: effectiveBpm,
           live_coloring: curSettings.liveColoring,
           continuous_metronome: curSettings.continuousMetronome,
         },
@@ -535,8 +544,9 @@ export function usePracticeSession() {
       sessionRef.current = session;
 
       metronomeRef.current?.startCountIn({
-        bpm: excerpt.suggestedBpm,
-        beatsPerBar: excerpt.timeSigNum,
+        bpm: pulse.clickBpm,
+        beatsPerBar: pulse.clicksPerBar,
+        secondaryAccentBeat: pulse.secondaryAccentBeat,
         continuousAfterCountIn: curSettings.continuousMetronome,
         volume: curSettings.metronomeVolume,
         onBeat: (beatNum, isCountIn) => {
@@ -694,6 +704,7 @@ export function usePracticeSession() {
     setNoteGrades({});
     setLastResult(null);
     setCountInBeat(0);
+    setTempoOverrideBpm(null);
 
     // Use the already-preloaded excerpt immediately for zero-latency transition!
     if (preloadedNext) {
@@ -726,6 +737,7 @@ export function usePracticeSession() {
       setNoteGrades({});
       setLastResult(null);
       setPreloadedNext(null);
+      setTempoOverrideBpm(null);
       const detail = await corpus.getExcerpt(excerptId);
       if (detail) {
         setActiveExcerpt(detail);
@@ -890,6 +902,7 @@ export function usePracticeSession() {
     (opts: {
       bpm: number;
       beatsPerBar: number;
+      secondaryAccentBeat?: number;
       continuousAfterCountIn: boolean;
       onBeat: (beatNum: number, isCountIn: boolean) => void;
       onPlayStart: (startPerfMs: number) => void;
@@ -902,6 +915,15 @@ export function usePracticeSession() {
     [],
   );
 
+  const adjustTempo = useCallback((deltaBpm: number) => {
+    const base = tempoOverrideRef.current ?? activeExcerptRef.current?.suggestedBpm ?? 76;
+    setTempoOverrideBpm(Math.max(40, Math.min(160, base + deltaBpm)));
+  }, []);
+
+  const resetTempo = useCallback(() => {
+    setTempoOverrideBpm(null);
+  }, []);
+
   const stopMetronome = useCallback(() => {
     metronomeRef.current?.stop();
   }, []);
@@ -913,9 +935,18 @@ export function usePracticeSession() {
         .length
     : allExcerpts.length;
 
+  const activeBpm = Math.max(
+    40,
+    Math.min(160, tempoOverrideBpm ?? activeExcerpt?.suggestedBpm ?? 76),
+  );
+
   return {
     phase,
     activeMode,
+    activeBpm,
+    tempoOverrideBpm,
+    adjustTempo,
+    resetTempo,
     error,
     engineInfo,
     corpusLabel,

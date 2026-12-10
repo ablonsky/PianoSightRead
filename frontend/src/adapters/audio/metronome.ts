@@ -1,6 +1,9 @@
 export interface CountInOptions {
+  /** Click rate in clicks-per-minute (already converted for non-/4 meters via getMetronomePulse). */
   bpm: number;
   beatsPerBar: number;
+  /** Optional 1-based secondary accent beat (e.g. beat 4 in 6/8). */
+  secondaryAccentBeat?: number;
   continuousAfterCountIn: boolean;
   volume: number;
   onBeat?: (beatNumber: number, isCountIn: boolean) => void;
@@ -35,7 +38,7 @@ export class WebAudioMetronome {
   private scheduleClickAt(
     ctx: AudioContext,
     audioTimeSec: number,
-    accent: boolean,
+    accentLevel: 'primary' | 'secondary' | 'weak',
     volume: number,
   ): void {
     if (volume <= 0) return;
@@ -43,9 +46,11 @@ export class WebAudioMetronome {
     const gain = ctx.createGain();
 
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(accent ? 1240 : 840, audioTimeSec);
+    const freq = accentLevel === 'primary' ? 1240 : accentLevel === 'secondary' ? 1020 : 840;
+    osc.frequency.setValueAtTime(freq, audioTimeSec);
 
-    const peak = Math.max(0.01, Math.min(1, volume)) * (accent ? 0.34 : 0.2);
+    const amp = accentLevel === 'primary' ? 0.34 : accentLevel === 'secondary' ? 0.27 : 0.19;
+    const peak = Math.max(0.01, Math.min(1, volume)) * amp;
     gain.gain.setValueAtTime(0.0001, audioTimeSec);
     gain.gain.linearRampToValueAtTime(peak, audioTimeSec + 0.003);
     gain.gain.exponentialRampToValueAtTime(0.0008, audioTimeSec + 0.048);
@@ -61,10 +66,17 @@ export class WebAudioMetronome {
     const myRunId = this.runId;
     const ctx = this.ensureContext();
 
-    const safeBpm = Math.max(30, Math.min(240, options.bpm));
+    // Allow up to 360 clicks/min so 6/8 eighth-note clicks stay exact even at brisk tempos
+    const safeBpm = Math.max(20, Math.min(360, options.bpm));
     const secPerBeat = 60.0 / safeBpm;
     const msPerBeat = secPerBeat * 1000.0;
     const countInBeats = Math.max(2, Math.min(12, options.beatsPerBar));
+    const accentFor = (beatNum: number): 'primary' | 'secondary' | 'weak' =>
+      beatNum === 1
+        ? 'primary'
+        : options.secondaryAccentBeat === beatNum
+          ? 'secondary'
+          : 'weak';
 
     const beginScheduled = () => {
       if (this.runId !== myRunId) return;
@@ -78,7 +90,7 @@ export class WebAudioMetronome {
       for (let i = 0; i < countInBeats; i++) {
         const beatNum = i + 1;
         if (ctx) {
-          this.scheduleClickAt(ctx, anchorAudioSec + i * secPerBeat, beatNum === 1, options.volume);
+          this.scheduleClickAt(ctx, anchorAudioSec + i * secPerBeat, accentFor(beatNum), options.volume);
         }
         const visualDelayMs = Math.max(0, Math.round(leadSec * 1000 + i * msPerBeat));
         const tId = window.setTimeout(() => {
@@ -109,7 +121,7 @@ export class WebAudioMetronome {
           while (playStartAudioSec + nextBeatIndex * secPerBeat < horizon) {
             const beatTime = playStartAudioSec + nextBeatIndex * secPerBeat;
             const beatNum = (nextBeatIndex % countInBeats) + 1;
-            this.scheduleClickAt(ctx, beatTime, beatNum === 1, options.volume);
+            this.scheduleClickAt(ctx, beatTime, accentFor(beatNum), options.volume);
 
             const uiDelayMs = Math.max(0, Math.round((beatTime - ctx.currentTime) * 1000));
             const uiTimer = window.setTimeout(() => {
