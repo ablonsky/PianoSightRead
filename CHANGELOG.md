@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Core Engine (Rust / WASM)
+- flag and penalize unwanted extra notes and held-note re-strikes (`885a26c`)
+
+### Frontend & Practice UI
+- fix 6/8 & cut-time metronome pulse, add tempo stepper, show unwanted notes, and keep Next button inline (`891f40d`)
+
+### Music Pipeline (Python)
+- calm tempos and expand Grade 1-3 piano & Fake Book repertoire via PDMX, DaCapo, and Nottingham (`2df71fa`)
+- add --exclude-gpl flag and make corpus-pd for App-Store-safe Public-Domain builds (`911a9d9`)
+
 ## [0.6.0] - 2026-12-09
 
 ### Frontend & Practice UI
