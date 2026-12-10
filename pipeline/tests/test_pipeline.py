@@ -14,17 +14,21 @@ from sightread_pipeline.analyzer import analyze_excerpt
 from sightread_pipeline.calibrator import format_qa_markdown, validate_calibration_anchors
 from sightread_pipeline.clean import normalize_to_grand_staff
 from sightread_pipeline.event_extractor import extract_score_events
+from sightread_pipeline.ingest.dacapo_scores import load_dacapo_specs
 from sightread_pipeline.ingest.dev_corpus import DEV_FOLK_SOURCES, build_dev_corpus
 from sightread_pipeline.ingest.folk_collections import FolkOpusSpec, collect_beginner_folk_works
 from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_ANCHORS_PATH,
     DEFAULT_CHRISTMAS_PATH,
+    DEFAULT_DACAPO_PATH,
     DEFAULT_MANIFEST_PATH,
+    DEFAULT_PDMX_PACK_PATH,
     DEFAULT_REXIANO_PATH,
 )
 from sightread_pipeline.ingest.lead_sheets import collect_bundled_lead_sheets
 from sightread_pipeline.ingest.manifest_scores import load_manifest_specs
 from sightread_pipeline.ingest.openhymnal import load_openhymnal_specs, parse_openhymnal_abc
+from sightread_pipeline.ingest.pdmx_scores import load_pdmx_pack_specs
 from sightread_pipeline.ingest.rexiano_scores import load_rexiano_specs
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
@@ -89,6 +93,7 @@ def test_difficulty_orders_beginner_study_below_chopin_and_joplin() -> None:
     assert beginner_analysis.difficulty_rating < joplin_analysis.difficulty_rating
     assert beginner_analysis.grade_band <= 2
     assert chopin_analysis.grade_band >= 4
+    assert 48 <= beginner_analysis.suggested_bpm <= 90
 
 
 def test_event_extractor_produces_sorted_deterministic_ids() -> None:
@@ -227,7 +232,24 @@ def test_bundled_lead_sheets_extract_chords_and_harmony_mxl() -> None:
 
 def test_rexiano_beginner_manifest_loads_cleanly() -> None:
     specs = load_rexiano_specs(DEFAULT_REXIANO_PATH)
-    assert len(specs) >= 75
+    assert len(specs) >= 80
     assert any("beyer_101" in s.work_id for s in specs)
     assert any("jingle_bells" in s.work_id for s in specs)
     assert any("silent_night" in s.work_id for s in specs)
+
+
+def test_dacapo_beginner_manifest_loads_cleanly() -> None:
+    specs = load_dacapo_specs(DEFAULT_DACAPO_PATH)
+    assert len(specs) >= 18
+    assert any("turk_" in s.work_id for s in specs)
+    assert any("schumann_melodie" in s.work_id for s in specs)
+    assert any("czerny_599" in s.work_id for s in specs)
+
+
+def test_pdmx_curated_pack_loads_cleanly() -> None:
+    specs = load_pdmx_pack_specs(DEFAULT_PDMX_PACK_PATH)
+    assert len(specs) >= 140
+    assert any("Bartók" in s.composer for s in specs)
+    assert any("Mozart" in s.composer for s in specs)
+    assert all("bachelor" not in s.title.lower() for s in specs)
+    assert all("clementine" not in s.title.lower() for s in specs)

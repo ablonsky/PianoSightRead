@@ -23,6 +23,7 @@ from sightread_pipeline.clean import ScoreValidationError, normalize_to_grand_st
 from sightread_pipeline.db_builder import build_corpus_db, export_score_to_mxl_bytes
 from sightread_pipeline.event_extractor import extract_score_events
 from sightread_pipeline.ingest.bach_hymns import collect_bach_hymn_works
+from sightread_pipeline.ingest.dacapo_scores import collect_dacapo_works
 from sightread_pipeline.ingest.folk_collections import (
     FolkOpusSpec,
     collect_beginner_folk_works,
@@ -33,13 +34,16 @@ from sightread_pipeline.ingest.lead_sheets import (
 )
 from sightread_pipeline.ingest.manifest_scores import collect_manifest_works
 from sightread_pipeline.ingest.openhymnal import collect_openhymnal_works
+from sightread_pipeline.ingest.pdmx_scores import collect_pdmx_pack_records
 from sightread_pipeline.ingest.rexiano_scores import collect_rexiano_works
 from sightread_pipeline.models import ExcerptRecord, WorkRecord
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
 PIPELINE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MANIFEST_PATH = PIPELINE_ROOT / "config" / "sources.json"
+DEFAULT_DACAPO_PATH = PIPELINE_ROOT / "config" / "dacapo_beginner.json"
 DEFAULT_REXIANO_PATH = PIPELINE_ROOT / "config" / "rexiano_beginner.json"
+DEFAULT_PDMX_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_grade1_3_pack.zip"
 DEFAULT_CHRISTMAS_PATH = PIPELINE_ROOT / "config" / "christmas_carols.json"
 DEFAULT_ANCHORS_PATH = PIPELINE_ROOT / "config" / "calibration_anchors.json"
 DEFAULT_CACHE_DIR = PIPELINE_ROOT / ".cache" / "scores"
@@ -213,7 +217,9 @@ def build_full_corpus(
     output_path: Path,
     *,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
+    dacapo_path: Path = DEFAULT_DACAPO_PATH,
     rexiano_path: Path = DEFAULT_REXIANO_PATH,
+    pdmx_pack_path: Path = DEFAULT_PDMX_PACK_PATH,
     christmas_path: Path = DEFAULT_CHRISTMAS_PATH,
     anchors_path: Path = DEFAULT_ANCHORS_PATH,
     cache_dir: Path = DEFAULT_CACHE_DIR,
@@ -228,20 +234,76 @@ def build_full_corpus(
     duplicates_skipped = 0
     rejections: list[tuple[str, str]] = []
 
-    # Generous capacity for Grades 1-3 (two-hand beginner, Beyer, Greensleeves & Christmas), light 5-8
+    # Generous capacity for Grades 1-3 (two-hand beginner, PDMX, Türk, Beyer, Schumann, Greensleeves & Christmas)
     grade_caps: dict[int, int] = {
-        1: 180,
-        2: 180,
-        3: 140,
-        4: 90,
-        5: 45,
-        6: 22,
+        1: 500,
+        2: 600,
+        3: 500,
+        4: 130,
+        5: 55,
+        6: 24,
         7: 14,
         8: 10,
     }
     grade_counts: dict[int, int] = {g: 0 for g in range(1, 9)}
 
-    # 1. Two-hand Grade 1-3 beginner piano library (GPL-3.0 pack, omitted when --exclude-gpl is set)
+    # 0. Iconic upper-grade classical/romantic ceiling works (always included first before caps fill)
+    for work_id, corpus_path, title, composer, era, source, max_ex in UPPER_GRADE_CLASSICS:
+        try:
+            raw = corpus.parse(corpus_path)
+            grand = normalize_to_grand_staff(raw)
+        except (ScoreValidationError, FileNotFoundError, OSError, ValueError) as exc:
+            rejections.append((work_id, str(exc)))
+            continue
+        w, exs, dups = _process_deduped_work(
+            work_id=work_id,
+            source=source,
+            source_license="Public Domain",
+            title=title,
+            composer=composer,
+            era=era,
+            grand_staff=grand,
+            max_excerpts=max_ex,
+            max_full_work_measures=12,
+            seen_hashes=seen_hashes,
+            grade_caps=grade_caps,
+            grade_counts=grade_counts,
+        )
+        duplicates_skipped += dups
+        if w is not None:
+            works.append(w)
+            excerpts.extend(exs)
+
+    # 1a. MIT-licensed two-hand Grade 1-3 beginner piano library (Türk, Beyer, Czerny Op. 599, Schumann Op. 68)
+    # Included in BOTH GPL-3.0 and permissive (--exclude-gpl) App Store builds!
+    if dacapo_path.exists():
+        dc_works, dc_rej = collect_dacapo_works(
+            dacapo_path,
+            cache_dir / "dacapo",
+            allow_download=allow_download,
+        )
+        rejections.extend(dc_rej)
+        for item in dc_works:
+            w, exs, dups = _process_deduped_work(
+                work_id=item.work_id,
+                source=item.source,
+                source_license=item.source_license,
+                title=item.title,
+                composer=item.composer,
+                era=item.era,
+                grand_staff=item.grand_staff,
+                max_excerpts=item.max_excerpts,
+                max_full_work_measures=12,
+                seen_hashes=seen_hashes,
+                grade_caps=grade_caps,
+                grade_counts=grade_counts,
+            )
+            duplicates_skipped += dups
+            if w is not None:
+                works.append(w)
+                excerpts.extend(exs)
+
+    # 1b. Two-hand Grade 1-3 beginner piano library (GPL-3.0 pack, omitted when --exclude-gpl is set)
     if include_gpl and rexiano_path.exists():
         rex_works, rex_rej = collect_rexiano_works(
             rexiano_path,
@@ -259,7 +321,7 @@ def build_full_corpus(
                 era=item.era,
                 grand_staff=item.grand_staff,
                 max_excerpts=item.max_excerpts,
-                max_full_work_measures=16,
+                max_full_work_measures=12,
                 seen_hashes=seen_hashes,
                 grade_caps=grade_caps,
                 grade_counts=grade_counts,
@@ -268,6 +330,26 @@ def build_full_corpus(
             if w is not None:
                 works.append(w)
                 excerpts.extend(exs)
+
+    # 1c. Curated Public Domain Grade 1-3 two-hand piano pack harvested from PDMX (parallel offline zip)
+    if pdmx_pack_path.exists():
+        pdmx_records, pdmx_rej = collect_pdmx_pack_records(pdmx_pack_path)
+        rejections.extend(pdmx_rej)
+        for work_rec, ex_pairs in pdmx_records:
+            kept_ex: list[ExcerptRecord] = []
+            for ex_rec, contour in ex_pairs:
+                if contour in seen_hashes:
+                    duplicates_skipped += 1
+                    continue
+                cap = grade_caps.get(ex_rec.grade_band)
+                if cap is not None and grade_counts.get(ex_rec.grade_band, 0) >= cap:
+                    continue
+                seen_hashes.add(contour)
+                grade_counts[ex_rec.grade_band] = grade_counts.get(ex_rec.grade_band, 0) + 1
+                kept_ex.append(ex_rec)
+            if kept_ex:
+                works.append(work_rec)
+                excerpts.extend(kept_ex)
 
     # 2. Curated public-domain 2-hand piano classics (Greensleeves, Petzold Minuet, Carols, etc.)
     if manifest_path.exists():
@@ -324,33 +406,6 @@ def build_full_corpus(
             if w is not None:
                 works.append(w)
                 excerpts.extend(exs)
-
-    # 2. Iconic upper-grade classical/romantic ceiling works (always included before caps fill)
-    for work_id, corpus_path, title, composer, era, source, max_ex in UPPER_GRADE_CLASSICS:
-        try:
-            raw = corpus.parse(corpus_path)
-            grand = normalize_to_grand_staff(raw)
-        except (ScoreValidationError, FileNotFoundError, OSError, ValueError) as exc:
-            rejections.append((work_id, str(exc)))
-            continue
-        w, exs, dups = _process_deduped_work(
-            work_id=work_id,
-            source=source,
-            source_license="Public Domain",
-            title=title,
-            composer=composer,
-            era=era,
-            grand_staff=grand,
-            max_excerpts=max_ex,
-            max_full_work_measures=12,
-            seen_hashes=seen_hashes,
-            grade_caps=grade_caps,
-            grade_counts=grade_counts,
-        )
-        duplicates_skipped += dups
-        if w is not None:
-            works.append(w)
-            excerpts.extend(exs)
 
     # 3. Balanced 1-hand traditional folk warmup pool (RH & LH melodies without drowning out 2-hand piano)
     for folk in collect_beginner_folk_works(BALANCED_FOLK_SPECS):

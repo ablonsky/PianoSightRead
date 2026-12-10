@@ -14,8 +14,10 @@ from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_ANCHORS_PATH,
     DEFAULT_CACHE_DIR,
     DEFAULT_MANIFEST_PATH,
+    DEFAULT_PDMX_PACK_PATH,
     build_full_corpus,
 )
+from sightread_pipeline.ingest.pdmx_scores import harvest_pdmx_grade1_3_pack
 
 
 def pipeline_info() -> dict[str, object]:
@@ -93,6 +95,25 @@ def main(argv: list[str] | None = None) -> int:
         help="Exclude GPL-3.0 score packs (e.g. Rexiano) to build a strictly Public-Domain/App-Store-safe corpus",
     )
 
+    pdmx_parser = subparsers.add_parser(
+        "harvest-pdmx",
+        help="Harvest a curated Public Domain Grade 1-3 two-hand piano zip pack from local PDMX files",
+    )
+    pdmx_parser.add_argument("--csv", type=Path, required=True, help="Path to PDMX.csv")
+    pdmx_parser.add_argument("--tar", type=Path, required=True, help="Path to PDMX mxl.tar.gz")
+    pdmx_parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_PDMX_PACK_PATH,
+        help="Destination zip path for curated PDMX pack",
+    )
+    pdmx_parser.add_argument(
+        "--max-candidates",
+        type=int,
+        default=1800,
+        help="Maximum candidate .mxl files to inspect from mxl.tar.gz",
+    )
+
     args = parser.parse_args(argv)
     cmd = args.command or "info"
 
@@ -114,6 +135,16 @@ def main(argv: list[str] | None = None) -> int:
             report_path=args.report,
             allow_download=not args.offline,
             include_gpl=not args.exclude_gpl,
+        )
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if cmd == "harvest-pdmx":
+        summary = harvest_pdmx_grade1_3_pack(
+            args.csv,
+            args.tar,
+            args.output,
+            max_candidates=args.max_candidates,
         )
         print(json.dumps(summary, indent=2))
         return 0

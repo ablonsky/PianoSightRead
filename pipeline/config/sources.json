@@ -160,6 +160,56 @@
       "source_license": "Public Domain",
       "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/The_Entertainer_-_Scott_Joplin_-_1902.mxl",
       "max_excerpts": 2
+    },
+    {
+      "work_id": "pd_bella_ciao",
+      "title": "Bella Ciao (Easy Piano)",
+      "composer": "Traditional Italian Folk Song",
+      "era": "Folk / Traditional",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Bella_Ciao.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_tchaikovsky_swan_lake",
+      "title": "Swan Lake Theme (Op. 20)",
+      "composer": "Pyotr Ilyich Tchaikovsky",
+      "era": "Romantic",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Swan_Lake.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_tchaikovsky_waltz_flowers",
+      "title": "Waltz of the Flowers (The Nutcracker)",
+      "composer": "Pyotr Ilyich Tchaikovsky",
+      "era": "Christmas / Romantic",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Waltz_of_the_Flowers.mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_schubert_ave_maria",
+      "title": "Ave Maria, D. 839 (Solo Piano)",
+      "composer": "Franz Schubert",
+      "era": "Romantic",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/Ave_Maria_D839_-_Schubert_-_Solo_Piano_Arrg..mxl",
+      "max_excerpts": 3
+    },
+    {
+      "work_id": "pd_bach_air_g_string",
+      "title": "Air on the G String, BWV 1068 (Piano Arrangement)",
+      "composer": "Johann Sebastian Bach",
+      "era": "Baroque",
+      "source": "MuseTrainer Public Domain Library",
+      "source_license": "Public Domain",
+      "url": "https://raw.githubusercontent.com/musetrainer/library/master/scores/J._S._Bach_-_Air_on_the_G_String_Piano_arrangement.mxl",
+      "max_excerpts": 3
     }
   ]
 }

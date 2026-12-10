@@ -1,0 +1,26 @@
+{
+  "description": "Curated 2-hand beginner & early-intermediate piano works (Daniel Gottlob Türk, Ferdinand Beyer, Carl Czerny Op. 599, Robert Schumann Album for the Young Op. 68, Chopin Op. 28 No. 20, and classic folk/spiritual/Christmas piano arrangements) from ya-luotao/dacapo (MIT).",
+  "dacapo_scores": [
+    {"work_id": "dc_turk_aller_anfang", "file": "turk-aller-anfang.musicxml", "title": "Aller Anfang ist schwer (First Pieces)", "composer": "Daniel Gottlob Türk", "era": "Classical / Study", "max_excerpts": 2},
+    {"work_id": "dc_turk_bey_der_wiege", "file": "turk-bey-der-wiege.musicxml", "title": "Bey der Wiege (At the Cradle)", "composer": "Daniel Gottlob Türk", "era": "Classical / Study", "max_excerpts": 2},
+    {"work_id": "dc_turk_hans_ohne_sorgen", "file": "turk-hans-ohne-sorgen.musicxml", "title": "Hans ohne Sorgen (Carefree Hans)", "composer": "Daniel Gottlob Türk", "era": "Classical / Study", "max_excerpts": 2},
+    {"work_id": "dc_turk_matt_und_krank", "file": "turk-matt-und-krank.musicxml", "title": "Matt und krank (Weary and Ill)", "composer": "Daniel Gottlob Türk", "era": "Classical / Study", "max_excerpts": 2},
+    {"work_id": "dc_turk_muntere_knabe", "file": "turk-muntere-knabe.musicxml", "title": "Der muntere Knabe (The Lively Boy)", "composer": "Daniel Gottlob Türk", "era": "Classical / Study", "max_excerpts": 2},
+    {"work_id": "dc_beyer_abendlied", "file": "beyer-abendlied.musicxml", "title": "Abendlied (Evening Song), Op. 101", "composer": "Ferdinand Beyer", "era": "Romantic / Study", "max_excerpts": 2},
+    {"work_id": "dc_beyer_kinderlied", "file": "beyer-kinderlied.musicxml", "title": "Kinderlied (Children's Song), Op. 101", "composer": "Ferdinand Beyer", "era": "Romantic / Study", "max_excerpts": 2},
+    {"work_id": "dc_beyer_101_66", "file": "beyer-op101-no66.musicxml", "title": "Elementary Study, Op. 101 No. 66", "composer": "Ferdinand Beyer", "era": "Romantic / Study", "max_excerpts": 3},
+    {"work_id": "dc_czerny_599_11", "file": "czerny-op599-no11.musicxml", "title": "Practical Method for Beginners, Op. 599 No. 11", "composer": "Carl Czerny", "era": "Classical / Study", "max_excerpts": 3},
+    {"work_id": "dc_schumann_melodie", "file": "schumann-melodie.musicxml", "title": "Melodie (Album for the Young, Op. 68 No. 1)", "composer": "Robert Schumann", "era": "Romantic", "max_excerpts": 3},
+    {"work_id": "dc_schumann_soldiers_march", "file": "schumann-soldiers-march.musicxml", "title": "Soldiers' March (Album for the Young, Op. 68 No. 2)", "composer": "Robert Schumann", "era": "Romantic", "max_excerpts": 3},
+    {"work_id": "dc_auld_lang_syne", "file": "trad-auld-lang-syne.musicxml", "title": "Auld Lang Syne (Easy Piano)", "composer": "Traditional Scottish (Robert Burns)", "era": "Folk / Traditional", "max_excerpts": 3},
+    {"work_id": "dc_swing_low", "file": "trad-swing-low.musicxml", "title": "Swing Low, Sweet Chariot (Easy Piano)", "composer": "Wallace Willis (Traditional Spiritual)", "era": "Hymn / Traditional", "max_excerpts": 3},
+    {"work_id": "dc_chopin_prelude_28_20", "file": "chopin-prelude-in-c-minor.musicxml", "title": "Prelude in C Minor, Op. 28 No. 20", "composer": "Frédéric Chopin", "era": "Romantic", "max_excerpts": 2},
+    {"work_id": "dc_amazing_grace", "file": "trad-amazing-grace.musicxml", "title": "Amazing Grace (Easy Piano)", "composer": "Traditional (William Walker)", "era": "Hymn", "max_excerpts": 2},
+    {"work_id": "dc_jingle_bells", "file": "pierpont-jingle-bells.musicxml", "title": "Jingle Bells (Easy Piano)", "composer": "James Lord Pierpont", "era": "Christmas", "max_excerpts": 2},
+    {"work_id": "dc_oh_susanna", "file": "foster-oh-susanna.musicxml", "title": "Oh! Susanna (Easy Piano)", "composer": "Stephen Foster", "era": "Folk / Traditional", "max_excerpts": 2},
+    {"work_id": "dc_twinkle", "file": "trad-twinkle-twinkle.musicxml", "title": "Twinkle, Twinkle, Little Star (Easy Piano)", "composer": "Traditional French Melody", "era": "Folk / Traditional", "max_excerpts": 2},
+    {"work_id": "dc_frere_jacques", "file": "trad-frere-jacques.musicxml", "title": "Frère Jacques (Easy Piano)", "composer": "Traditional French Round", "era": "Folk / Traditional", "max_excerpts": 2},
+    {"work_id": "dc_row_your_boat", "file": "lyte-row-your-boat.musicxml", "title": "Row, Row, Row Your Boat (Easy Piano)", "composer": "Eliphalet Oram Lyte", "era": "Folk / Traditional", "max_excerpts": 2},
+    {"work_id": "dc_ode_to_joy", "file": "beethoven-ode-to-joy.musicxml", "title": "Ode to Joy (Easy Piano, DaCapo)", "composer": "Ludwig van Beethoven", "era": "Classical", "max_excerpts": 2}
+  ]
+}

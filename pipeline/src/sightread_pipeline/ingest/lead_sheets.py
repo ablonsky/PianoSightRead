@@ -64,7 +64,7 @@ NOTTINGHAM_COLLECTIONS: list[NottinghamCollectionSpec] = [
         era="Christmas",
         composer="Traditional Christmas Carol",
         source="Nottingham Music Database (Public Domain)",
-        limit=20,
+        limit=24,
     ),
     NottinghamCollectionSpec(
         prefix="ls_nott_waltz",
@@ -72,7 +72,7 @@ NOTTINGHAM_COLLECTIONS: list[NottinghamCollectionSpec] = [
         era="Folk / Waltz",
         composer="Traditional Folk Waltz",
         source="Nottingham Music Database (Public Domain)",
-        limit=28,
+        limit=32,
     ),
     NottinghamCollectionSpec(
         prefix="ls_nott_playford",
@@ -80,7 +80,39 @@ NOTTINGHAM_COLLECTIONS: list[NottinghamCollectionSpec] = [
         era="English Country Dance",
         composer="John Playford Collection (1651, Traditional)",
         source="Nottingham Music Database (Public Domain)",
+        limit=28,
+    ),
+    NottinghamCollectionSpec(
+        prefix="ls_nott_ashover",
+        filename="ashover.abc",
+        era="English Country Dance",
+        composer="Ashover Book (1764, Traditional)",
+        source="Nottingham Music Database (Public Domain)",
         limit=24,
+    ),
+    NottinghamCollectionSpec(
+        prefix="ls_nott_jigs",
+        filename="jigs.abc",
+        era="Folk / 6/8 Jig",
+        composer="Traditional Jig",
+        source="Nottingham Music Database (Public Domain)",
+        limit=28,
+    ),
+    NottinghamCollectionSpec(
+        prefix="ls_nott_morris",
+        filename="morris.abc",
+        era="English Folk Dance",
+        composer="Traditional Morris Dance",
+        source="Nottingham Music Database (Public Domain)",
+        limit=18,
+    ),
+    NottinghamCollectionSpec(
+        prefix="ls_nott_hpps",
+        filename="hpps.abc",
+        era="Folk / Hornpipe",
+        composer="Traditional Hornpipe",
+        source="Nottingham Music Database (Public Domain)",
+        limit=18,
     ),
 ]
 
@@ -291,16 +323,16 @@ def _extract_lead_sheet_record(
     difficulty_rating = round(max(480.0, min(1950.0, raw_diff)), 1)
     grade_band = _rating_to_grade_band(difficulty_rating)
 
-    # Comfortable musical Fake Book tempo by meter & density
+    # Relaxed sight-reading Fake Book tempo by meter & density
     if ts_num == 3 and ts_den == 4:
-        base_bpm = 104.0 - melody_density * 8.0
+        base_bpm = 84.0 - melody_density * 7.0
     elif ts_num == 6 and ts_den == 8:
-        base_bpm = 84.0 - melody_density * 5.0
+        base_bpm = 68.0 - melody_density * 4.5
     elif ts_num == 2 and ts_den == 4:
-        base_bpm = 100.0 - melody_density * 7.0
+        base_bpm = 82.0 - melody_density * 6.0
     else:
-        base_bpm = 96.0 - melody_density * 8.0
-    suggested_bpm = int(round(max(64.0, min(114.0, base_bpm)) / 2.0) * 2)
+        base_bpm = 80.0 - melody_density * 6.5
+    suggested_bpm = int(round(max(52.0, min(92.0, base_bpm)) / 2.0) * 2)
 
     return LeadSheetRecord(
         lead_sheet_id=lead_sheet_id,
@@ -420,13 +452,30 @@ def collect_nottingham_lead_sheets(
                     cache_file.write_bytes(resp.read())
 
             raw_text = cache_file.read_text(encoding="utf-8", errors="replace")
-            parsed = converter.parseData(raw_text, format="abc")
-            scores = list(parsed.scores) if isinstance(parsed, stream.Opus) else [parsed]
+            # Split multi-tune ABC book into individual X: tune blocks so we only parse the
+            # tunes we need instead of parsing 300+ unused tunes (4x-5x faster CI builds).
+            tune_blocks: list[str] = []
+            current_lines: list[str] = []
+            for line in raw_text.splitlines():
+                if line.startswith("X:") and current_lines:
+                    tune_blocks.append("\n".join(current_lines))
+                    current_lines = [line]
+                else:
+                    if line.startswith("X:") or current_lines:
+                        current_lines.append(line)
+            if current_lines:
+                tune_blocks.append("\n".join(current_lines))
 
             added = 0
-            for idx, sc in enumerate(scores):
+            for idx, block in enumerate(tune_blocks):
                 if added >= spec.limit:
                     break
+                try:
+                    sc = converter.parseData(block, format="abc")
+                except (ValueError, abcFormat.ABCHandlerException):
+                    continue
+                if isinstance(sc, stream.Opus):
+                    sc = sc.scores[0] if sc.scores else None
                 if not isinstance(sc, stream.Score):
                     continue
                 raw_title = (sc.metadata.title if sc.metadata else None) or f"{spec.composer} #{idx + 1}"

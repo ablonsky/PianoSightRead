@@ -224,44 +224,46 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
     if not skill_tags or all(t in ("rh_only", "lh_only") for t in skill_tags):
         skill_tags.append("fundamentals")
 
-    # Authentic sight-reading BPM: honor explicit score tempo first; otherwise derive from meter,
-    # harmonic density, and rhythmic texture rather than falling back to one flat constant.
+    # Calm, sight-reading-friendly BPM: scale explicit concert tempos down slightly for first-pass
+    # sight-reading, or derive a relaxed authentic tempo from meter, density, and grade band.
     mm = excerpt.recurse().getElementsByClass(tempo.MetronomeMark).first()
     explicit_bpm = mm.getQuarterBPM() if mm is not None else None
     if explicit_bpm is not None and explicit_bpm > 0:
         raw_bpm = float(explicit_bpm)
-        if shortest_rank >= 3 or notes_per_beat >= 4.0:
-            suggested_bpm = max(56, min(92, round(raw_bpm * 0.80)))
+        if grade_band <= 2 or shortest_rank >= 3 or notes_per_beat >= 4.0:
+            suggested_bpm = max(48, min(80, round(raw_bpm * 0.72)))
         elif notes_per_beat >= 2.5:
-            suggested_bpm = max(62, min(108, round(raw_bpm * 0.88)))
+            suggested_bpm = max(52, min(88, round(raw_bpm * 0.78)))
         else:
-            suggested_bpm = max(60, min(126, round(raw_bpm)))
+            suggested_bpm = max(52, min(96, round(raw_bpm * 0.82)))
     else:
-        # Derive musically authentic tempo from meter, chordal texture, and rhythmic density
+        # Derive relaxed sight-reading tempo from meter, chordal texture, and rhythmic density
         if compound_meter:
-            # 6/8 lullabies, sicilianas, and folk tunes
-            base = 82.0 - notes_per_beat * 4.5
+            # 6/8 lullabies, sicilianas, and folk tunes (quarter BPM ~50-66 -> eighth ~100-132)
+            base = 66.0 - notes_per_beat * 3.5
         elif ts_num == 2 and ts_den == 4:
-            # Lively 2/4 marches & folk dances
-            base = 112.0 - notes_per_beat * 6.5
+            # 2/4 marches & folk dances
+            base = 86.0 - notes_per_beat * 5.5
         elif ts_num == 3 and ts_den == 4:
             # 3/4 minuets, waltzes & lyric airs
-            base = 104.0 - notes_per_beat * 7.0
+            base = 80.0 - notes_per_beat * 5.5
         else:
-            # 4/4 / 2/2 hymns, chorales, and melodies
-            base = 98.0 - notes_per_beat * 7.5
+            # 4/4 / 2/2 hymns, studies, and melodies
+            base = 78.0 - notes_per_beat * 5.5
 
         if max_chord_size >= 2 and both_hands_simultaneous:
-            base -= 8.0
+            base -= 6.0
         if shortest_rank >= 3:
-            base -= 14.0
+            base -= 10.0
         elif shortest_rank == 2:
             base -= 4.0
         if mode == "minor":
-            base -= 6.0
+            base -= 4.0
+        if grade_band <= 2:
+            base -= 4.0
 
         # Round to clean metronome notches (multiples of 2 BPM) within comfortable sight-reading bounds
-        clamped = max(60.0, min(116.0, base))
+        clamped = max(48.0, min(94.0, base))
         suggested_bpm = int(round(clamped / 2.0) * 2)
 
     return ExcerptAnalysis(
