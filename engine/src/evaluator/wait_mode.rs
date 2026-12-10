@@ -109,6 +109,7 @@ impl WaitModeEvaluator {
             timing_off_notes: 0,
             missed_notes: missed,
             extra_notes: self.wrong_strikes,
+            extra_note_events: Vec::new(),
         }
     }
 

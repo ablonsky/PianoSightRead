@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use crate::score::NormalizedScore;
-use crate::types::{LiveFeedbackDelta, MidiInputEvent, MidiKind, NoteGrade, NoteOutcome};
+use crate::types::{
+    ExtraNoteEvent, LiveFeedbackDelta, MidiInputEvent, MidiKind, NoteGrade, NoteOutcome,
+};
 
 #[derive(Debug, Clone)]
 struct PlayedStrike {
@@ -19,6 +21,7 @@ pub struct EvaluationSummary {
     pub timing_off_notes: u32,
     pub missed_notes: u32,
     pub extra_notes: u32,
+    pub extra_note_events: Vec<ExtraNoteEvent>,
 }
 
 /// Two-stage tempo-guided evaluator:
@@ -209,6 +212,7 @@ impl TempoGuidedEvaluator {
                 timing_off_notes: 0,
                 missed_notes: 0,
                 extra_notes: self.played.len() as u32,
+                extra_note_events: Vec::new(),
             };
         }
 
@@ -249,7 +253,24 @@ impl TempoGuidedEvaluator {
             used_played[p_idx] = true;
         }
 
-        // Step 3: Classify each expected note and tally metrics
+        // Step 3: Collect unwanted/extra strikes with aligned beat & measure positions
+        let safe_ms_per_beat = (self.ms_per_beat * tempo_scale).max(1.0);
+        let mut extra_note_events: Vec<ExtraNoteEvent> = Vec::new();
+        for (p_idx, strike) in self.played.iter().enumerate() {
+            if used_played[p_idx] {
+                continue;
+            }
+            let beat_pos = ((strike.timestamp_ms - offset_ms) / safe_ms_per_beat).max(0.0);
+            let measure_index = self.estimate_measure_for_beat(beat_pos);
+            extra_note_events.push(ExtraNoteEvent {
+                midi_pitch: strike.midi_pitch,
+                timestamp_ms: round1(strike.timestamp_ms),
+                beat_position: round1(beat_pos),
+                measure_index,
+            });
+        }
+
+        // Step 4: Classify each expected note and flag held notes disrupted by unwanted re-strikes
         let mut note_outcomes = Vec::with_capacity(total_expected);
         let mut correct_notes = 0_u32;
         let mut timing_off_notes = 0_u32;
@@ -259,7 +280,31 @@ impl TempoGuidedEvaluator {
         for (e_idx, expected) in self.score.strike_notes.iter().enumerate() {
             if let Some((p_idx, err_ms)) = matched_expected.get(&e_idx) {
                 let abs_err = err_ms.abs();
-                let grade = if abs_err <= good_win {
+                // Check if user hammered extra strikes of this same pitch while it should have stayed held
+                let held_restrikes = if expected.duration_beats >= 1.5 {
+                    let span_start = expected.onset_beats + 0.30;
+                    let span_end = expected.onset_beats + expected.duration_beats - 0.12;
+                    extra_note_events
+                        .iter()
+                        .filter(|ev| {
+                            ev.midi_pitch == expected.midi_pitch
+                                && ev.beat_position >= span_start
+                                && ev.beat_position <= span_end
+                        })
+                        .count()
+                } else {
+                    0
+                };
+
+                let grade = if held_restrikes >= 2 {
+                    // Repeated unwanted strikes during a held note (e.g., playing 4 C's in a C whole note)
+                    missed_notes += 1;
+                    NoteGrade::Missed
+                } else if held_restrikes == 1 {
+                    timing_off_notes += 1;
+                    rhythm_sum += 0.5;
+                    NoteGrade::TimingOff
+                } else if abs_err <= good_win {
                     correct_notes += 1;
                     rhythm_sum += 1.0;
                     NoteGrade::Correct
@@ -288,11 +333,13 @@ impl TempoGuidedEvaluator {
             }
         }
 
-        let extra_notes = used_played.iter().filter(|&&used| !used).count() as u32;
+        let extra_notes = extra_note_events.len() as u32;
         let matched_pitches = (correct_notes + timing_off_notes) as f64;
+        // Full 1.0 penalty per unwanted note on pitch accuracy and 0.75 penalty on rhythm accuracy
         let pitch_accuracy =
-            (matched_pitches / (total_expected as f64 + 0.5 * extra_notes as f64)).clamp(0.0, 1.0);
-        let rhythm_accuracy = (rhythm_sum / total_expected as f64).clamp(0.0, 1.0);
+            (matched_pitches / (total_expected as f64 + extra_notes as f64)).clamp(0.0, 1.0);
+        let rhythm_accuracy =
+            (rhythm_sum / (total_expected as f64 + 0.75 * extra_notes as f64)).clamp(0.0, 1.0);
         let composite_score = (0.65 * pitch_accuracy + 0.35 * rhythm_accuracy).clamp(0.0, 1.0);
 
         EvaluationSummary {
@@ -304,7 +351,20 @@ impl TempoGuidedEvaluator {
             timing_off_notes,
             missed_notes,
             extra_notes,
+            extra_note_events,
         }
+    }
+
+    fn estimate_measure_for_beat(&self, beat_pos: f64) -> u16 {
+        let mut best_measure = 0_u16;
+        for note in &self.score.strike_notes {
+            if note.onset_beats <= beat_pos + 0.15 {
+                best_measure = note.measure_index;
+            } else {
+                break;
+            }
+        }
+        best_measure
     }
 
     /// Estimate (tempo_scale, offset_ms) using robust anchor matching across the excerpt.

@@ -128,6 +128,14 @@ pub struct SkillStat {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct ExtraNoteEvent {
+    pub midi_pitch: u8,
+    pub timestamp_ms: f64,
+    pub beat_position: f64,
+    pub measure_index: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct SessionResult {
     pub excerpt_id: String,
     pub mode: SessionMode,
@@ -139,6 +147,8 @@ pub struct SessionResult {
     pub timing_off_notes: u32,
     pub missed_notes: u32,
     pub extra_notes: u32,
+    #[serde(default)]
+    pub extra_note_events: Vec<ExtraNoteEvent>,
     pub rating_before: f64,
     pub rating_after: f64,
     pub updated_profile: UserProfile,

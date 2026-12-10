@@ -586,3 +586,77 @@ fn chord_reading_accepts_waltz_broken_chords_inversions_and_transposition() {
     assert_eq!(t_res.chord_outcomes[0].grade, ChordGrade::Correct);
     assert_eq!(t_res.chord_outcomes[1].grade, ChordGrade::Missed);
 }
+
+#[test]
+fn extra_notes_during_whole_note_are_flagged_and_penalized() {
+    // 2-bar excerpt at 120 BPM (500ms/beat): Bar 0 = C4 whole note, Bar 1 = E4 whole note
+    let score = ExcerptScore {
+        excerpt_id: "whole_note_extra_check".into(),
+        difficulty_rating: 600.0,
+        suggested_bpm: 120,
+        skill_tags: vec!["fundamentals".into()],
+        notes: vec![
+            ExpectedNote {
+                note_id: "m0_s1_b0_p60".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 60,
+                onset_beats: 0.0,
+                duration_beats: 4.0,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+            ExpectedNote {
+                note_id: "m1_s1_b0_p64".into(),
+                measure_index: 1,
+                staff: 1,
+                midi_pitch: 64,
+                onset_beats: 4.0,
+                duration_beats: 4.0,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+        ],
+    };
+
+    let mut session = PracticeSession::from_rust(
+        score,
+        SessionConfig {
+            mode: SessionMode::RatedTempo,
+            bpm: 120.0,
+            live_coloring: false,
+            continuous_metronome: true,
+        },
+    );
+
+    // User plays FOUR quarter-note C4s during the Bar 0 C4 whole note, then plays Bar 1 E4 cleanly
+    session.push_midi_rust(note_on(60, 0.0));
+    session.push_midi_rust(note_on(60, 500.0));
+    session.push_midi_rust(note_on(60, 1000.0));
+    session.push_midi_rust(note_on(60, 1500.0));
+    session.push_midi_rust(note_on(64, 2000.0));
+
+    let res = session.finish_rust(&UserProfile::default(), &[]);
+    assert_eq!(res.extra_notes, 3);
+    assert_eq!(res.extra_note_events.len(), 3);
+    assert_eq!(res.extra_note_events[0].measure_index, 0);
+    // Bar 0 C4 whole note must be downgraded to Missed (red) rather than counted Correct!
+    assert_eq!(res.note_outcomes[0].grade, NoteGrade::Missed);
+    assert_eq!(res.note_outcomes[1].grade, NoteGrade::Correct);
+    // Both pitch and rhythm must be markedly reduced by the 3 unwanted extra notes
+    assert!(
+        res.pitch_accuracy < 0.35,
+        "got pitch {}",
+        res.pitch_accuracy
+    );
+    assert!(
+        res.rhythm_accuracy < 0.35,
+        "got rhythm {}",
+        res.rhythm_accuracy
+    );
+    assert!(
+        res.composite_score < 0.35,
+        "got composite {}",
+        res.composite_score
+    );
+}

@@ -163,6 +163,7 @@ impl PracticeSession {
             timing_off_notes: summary.timing_off_notes,
             missed_notes: summary.missed_notes,
             extra_notes: summary.extra_notes,
+            extra_note_events: summary.extra_note_events,
             rating_before: profile.rating,
             rating_after: updated_profile.rating,
             updated_profile,
