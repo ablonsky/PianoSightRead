@@ -339,6 +339,8 @@ export function App() {
               mxlBlob={ps.activeExcerpt?.mxlBlob ?? null}
               measureCount={ps.activeExcerpt?.measureCount ?? 8}
               noteGrades={ps.noteGrades}
+              extraNotes={ps.phase === 'REVIEW' ? (ps.lastResult?.extra_note_events ?? []) : []}
+              keyFifths={ps.activeExcerpt?.keyFifths ?? 0}
               onRendered={handleRendered}
             />
           </main>

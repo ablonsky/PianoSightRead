@@ -2,7 +2,9 @@ import {
   OpenSheetMusicDisplay,
   TransposeCalculator,
   type VexFlowGraphicalNote,
+  type VexFlowMeasure,
 } from 'opensheetmusicdisplay';
+import type { ExtraNoteEvent } from '../adapters/engine';
 import {
   GRADE_HEX_COLORS,
   type NoteGradeColor,
@@ -11,6 +13,55 @@ import {
 } from './types';
 
 const TICKS_PER_QUARTER = 480;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Pitch class -> [diatonic letter index 0..6 (C..B), accidental glyph]
+const SHARP_SPELLING: Array<[number, '' | '♯' | '♭']> = [
+  [0, ''], // C
+  [0, '♯'], // C#
+  [1, ''], // D
+  [2, '♭'], // Eb
+  [2, ''], // E
+  [3, ''], // F
+  [3, '♯'], // F#
+  [4, ''], // G
+  [4, '♯'], // G#
+  [5, ''], // A
+  [6, '♭'], // Bb
+  [6, ''], // B
+];
+
+const FLAT_SPELLING: Array<[number, '' | '♯' | '♭']> = [
+  [0, ''], // C
+  [1, '♭'], // Db
+  [1, ''], // D
+  [2, '♭'], // Eb
+  [2, ''], // E
+  [3, ''], // F
+  [4, '♭'], // Gb
+  [4, ''], // G
+  [5, '♭'], // Ab
+  [5, ''], // A
+  [6, '♭'], // Bb
+  [6, ''], // B
+];
+
+function midiToStaffLine(
+  midiPitch: number,
+  isBassClef: boolean,
+  keyFifths: number,
+): { line: number; accidental: '' | '♯' | '♭' } {
+  const pc = ((midiPitch % 12) + 12) % 12;
+  const octave = Math.floor(midiPitch / 12) - 1;
+  const [letterIdx, accidental] = keyFifths < 0 ? FLAT_SPELLING[pc] : SHARP_SPELLING[pc];
+  const diatonicStep = octave * 7 + letterIdx;
+  // Treble top line = F5 (step 38, line 0); Bass top line = A3 (step 26, line 0)
+  const topLineStep = isBassClef ? 26 : 38;
+  return {
+    line: (topLineStep - diatonicStep) * 0.5,
+    accidental,
+  };
+}
 
 function computeZoomForExcerpt(measureCount: number, containerHeight: number): number {
   // Fit 4-16 bars comfortably on a single iPad / desktop landscape viewport
@@ -37,6 +88,8 @@ export class OsmdSheetRenderer implements SheetRenderer {
   private readonly container: HTMLElement;
   private noteMap = new Map<string, VexFlowGraphicalNote[]>();
   private activeGrades: Record<string, NoteGradeColor> = {};
+  private activeExtraNotes: ExtraNoteEvent[] = [];
+  private activeKeyFifths = 0;
   private activeTranspose = 0;
 
   constructor(container: HTMLElement) {
@@ -63,11 +116,14 @@ export class OsmdSheetRenderer implements SheetRenderer {
     this.osmd.EngravingRules.ChordSymbolYAlignment = true;
     this.osmd.EngravingRules.ChordSymbolYAlignmentScope = 'measure';
 
-    // Re-index and re-apply note colors whenever OSMD re-renders (e.g., on window resize)
+    // Re-index and re-apply note colors & unwanted-note dots whenever OSMD re-renders (e.g., on window resize)
     this.osmd.OnRender = () => {
       this.rebuildNoteMap();
       if (Object.keys(this.activeGrades).length > 0) {
         this.paintGrades(this.activeGrades);
+      }
+      if (this.activeExtraNotes.length > 0) {
+        this.paintExtraNotes(this.activeExtraNotes, this.activeKeyFifths);
       }
     };
   }
@@ -78,6 +134,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
     transposeSemitones = 0,
   ): Promise<RenderSummary> {
     this.activeGrades = {};
+    this.activeExtraNotes = [];
     this.noteMap.clear();
     this.activeTranspose = transposeSemitones;
 
@@ -113,8 +170,16 @@ export class OsmdSheetRenderer implements SheetRenderer {
     return this.paintGrades(this.activeGrades);
   }
 
+  applyExtraNotes(extraNotes: ExtraNoteEvent[], keyFifths = 0): void {
+    this.activeExtraNotes = extraNotes;
+    this.activeKeyFifths = keyFifths;
+    this.paintExtraNotes(extraNotes, keyFifths);
+  }
+
   clearNoteGrades(): void {
     this.activeGrades = {};
+    this.activeExtraNotes = [];
+    this.removeExtraNotesLayer();
     for (const [noteId, notes] of this.noteMap.entries()) {
       for (const gNote of notes) {
         this.colorGraphicalNote(gNote, 'default');
@@ -130,6 +195,8 @@ export class OsmdSheetRenderer implements SheetRenderer {
   dispose(): void {
     this.noteMap.clear();
     this.activeGrades = {};
+    this.activeExtraNotes = [];
+    this.removeExtraNotesLayer();
     this.osmd.clear();
   }
 
@@ -215,6 +282,139 @@ export class OsmdSheetRenderer implements SheetRenderer {
     for (const el of heads) {
       el.setAttribute('data-note-id', noteId);
       el.setAttribute('data-note-grade', grade);
+    }
+  }
+
+  private removeExtraNotesLayer(): void {
+    const existing = this.container.querySelector('.psr-extra-notes-layer');
+    if (existing) {
+      existing.remove();
+    }
+  }
+
+  /**
+   * Overlay unwanted/extra MIDI strikes directly onto OSMD's rendered SVG as red notehead dots
+   * positioned by exact measure, beat fraction, staff clef, and diatonic pitch line.
+   */
+  private paintExtraNotes(extraNotes: ExtraNoteEvent[], keyFifths: number): void {
+    this.removeExtraNotesLayer();
+    if (extraNotes.length === 0) return;
+
+    const svg = this.container.querySelector('svg');
+    const measureList = this.osmd.GraphicSheet?.MeasureList;
+    if (!svg || !measureList || measureList.length === 0) return;
+
+    const layer = document.createElementNS(SVG_NS, 'g');
+    layer.setAttribute('class', 'psr-extra-notes-layer');
+    layer.setAttribute('data-testid', 'extra-notes-overlay');
+    layer.setAttribute('pointer-events', 'none');
+
+    const placedPoints: Array<{ x: number; y: number }> = [];
+
+    for (const ev of extraNotes) {
+      const mIdx = Math.max(0, Math.min(measureList.length - 1, ev.measure_index));
+      const staves = measureList[mIdx];
+      if (!staves || staves.length === 0) continue;
+
+      // Choose Treble (staff 0) for >= C4 (MIDI 60), Bass (staff 1) for < C4 when grand staff exists
+      const staffIdx = staves.length >= 2 && ev.midi_pitch < 60 ? 1 : 0;
+      const gMeasure = staves[staffIdx] as VexFlowMeasure | undefined;
+      if (!gMeasure || typeof gMeasure.getVFStave !== 'function') continue;
+
+      const vfStave = gMeasure.getVFStave();
+      if (!vfStave) continue;
+
+      const noteStartX = vfStave.getNoteStartX() + 6;
+      const noteEndX = Math.max(noteStartX + 12, vfStave.getNoteEndX() - 8);
+
+      const srcMeasure = gMeasure.parentSourceMeasure;
+      const measureStartBeats = srcMeasure?.AbsoluteTimestamp
+        ? srcMeasure.AbsoluteTimestamp.RealValue * 4
+        : mIdx * 4;
+      const measureDurBeats = srcMeasure?.Duration
+        ? Math.max(0.5, srcMeasure.Duration.RealValue * 4)
+        : 4;
+
+      const beatFrac = Math.max(
+        0.04,
+        Math.min(0.95, (ev.beat_position - measureStartBeats) / measureDurBeats),
+      );
+      let cx = noteStartX + beatFrac * (noteEndX - noteStartX);
+
+      // Detect active clef on the VexFlow stave (fallback to staff index)
+      const staveClef = (vfStave as unknown as { clef?: string }).clef;
+      const isBassClef = staveClef ? staveClef.toLowerCase().includes('bass') : staffIdx === 1;
+      const { line, accidental } = midiToStaffLine(ev.midi_pitch, isBassClef, keyFifths);
+      const cy = vfStave.getYForLine(line);
+      if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue;
+
+      // Slightly nudge horizontally if multiple unwanted strikes land right on top of each other
+      for (const prev of placedPoints) {
+        if (Math.abs(prev.x - cx) < 8 && Math.abs(prev.y - cy) < 6) {
+          cx = Math.min(noteEndX, cx + 9);
+        }
+      }
+      placedPoints.push({ x: cx, y: cy });
+
+      // Draw crisp red ledger lines if the wrong note falls outside the 5 staff lines
+      if (line >= 5) {
+        for (let l = 5; l <= Math.floor(line); l += 1) {
+          const ly = vfStave.getYForLine(l);
+          const ledger = document.createElementNS(SVG_NS, 'line');
+          ledger.setAttribute('x1', String(cx - 8));
+          ledger.setAttribute('x2', String(cx + 8));
+          ledger.setAttribute('y1', String(ly));
+          ledger.setAttribute('y2', String(ly));
+          ledger.setAttribute('stroke', '#dc2626');
+          ledger.setAttribute('stroke-width', '1.25');
+          ledger.setAttribute('stroke-opacity', '0.85');
+          layer.appendChild(ledger);
+        }
+      } else if (line <= -1) {
+        for (let l = -1; l >= Math.ceil(line); l -= 1) {
+          const ly = vfStave.getYForLine(l);
+          const ledger = document.createElementNS(SVG_NS, 'line');
+          ledger.setAttribute('x1', String(cx - 8));
+          ledger.setAttribute('x2', String(cx + 8));
+          ledger.setAttribute('y1', String(ly));
+          ledger.setAttribute('y2', String(ly));
+          ledger.setAttribute('stroke', '#dc2626');
+          ledger.setAttribute('stroke-width', '1.25');
+          ledger.setAttribute('stroke-opacity', '0.85');
+          layer.appendChild(ledger);
+        }
+      }
+
+      // Draw optional sharp/flat glyph just left of the red dot for black-key wrong strikes
+      if (accidental) {
+        const accText = document.createElementNS(SVG_NS, 'text');
+        accText.setAttribute('x', String(cx - 12));
+        accText.setAttribute('y', String(cy + 4));
+        accText.setAttribute('fill', '#b91c1c');
+        accText.setAttribute('font-size', '12');
+        accText.setAttribute('font-weight', '700');
+        accText.textContent = accidental;
+        layer.appendChild(accText);
+      }
+
+      // Crisp tilted red notehead dot
+      const dot = document.createElementNS(SVG_NS, 'ellipse');
+      dot.setAttribute('cx', String(cx));
+      dot.setAttribute('cy', String(cy));
+      dot.setAttribute('rx', '5.2');
+      dot.setAttribute('ry', '3.8');
+      dot.setAttribute('transform', `rotate(-18 ${cx} ${cy})`);
+      dot.setAttribute('fill', '#dc2626');
+      dot.setAttribute('fill-opacity', '0.86');
+      dot.setAttribute('stroke', '#7f1d1d');
+      dot.setAttribute('stroke-width', '1.1');
+      dot.setAttribute('data-testid', 'extra-note-dot');
+      dot.setAttribute('data-extra-midi', String(ev.midi_pitch));
+      layer.appendChild(dot);
+    }
+
+    if (layer.childElementCount > 0) {
+      svg.appendChild(layer);
     }
   }
 }

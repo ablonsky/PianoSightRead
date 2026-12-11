@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ExtraNoteEvent } from '../adapters/engine';
 import { OsmdSheetRenderer } from '../renderer/osmdRenderer';
 import type { NoteGradeColor } from '../renderer/types';
 
@@ -6,6 +7,8 @@ export interface SheetMusicViewProps {
   mxlBlob: Uint8Array | null;
   measureCount: number;
   noteGrades: Record<string, NoteGradeColor>;
+  extraNotes?: ExtraNoteEvent[];
+  keyFifths?: number;
   transposeSemitones?: number;
   onRendered?: (mappedNoteIds: string[]) => void;
 }
@@ -14,6 +17,8 @@ export function SheetMusicView({
   mxlBlob,
   measureCount,
   noteGrades,
+  extraNotes = [],
+  keyFifths = 0,
   transposeSemitones = 0,
   onRendered,
 }: SheetMusicViewProps) {
@@ -68,6 +73,12 @@ export function SheetMusicView({
       renderer.applyNoteGrades(noteGrades);
     }
   }, [noteGrades, mxlBlob, isLoading]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer || !mxlBlob || isLoading) return;
+    renderer.applyExtraNotes(extraNotes, keyFifths);
+  }, [extraNotes, keyFifths, mxlBlob, isLoading]);
 
   return (
     <div className="sheet-wrapper" data-testid="sheet-wrapper">

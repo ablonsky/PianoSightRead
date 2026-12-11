@@ -68,3 +68,9 @@ Feature: Sight-reading practice loop, adaptive rating, and Wait Mode
     Then a Fake Book lead sheet renders an SVG chart
     When I simulate a broken-chord Fake Book run
     Then the Chord Reading review displays melody and chord accuracy pills
+
+  Scenario: Unwanted wrong notes render as red dots directly on the sheet music SVG
+    Given I open the PianoSightRead app
+    When I simulate a "struggling" rated sight-reading performance
+    Then the review drawer displays pitch, rhythm, and updated rating
+    And unwanted extra notes are drawn as red dots directly on the sheet music SVG

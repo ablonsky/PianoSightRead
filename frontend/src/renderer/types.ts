@@ -1,3 +1,5 @@
+import type { ExtraNoteEvent } from '../adapters/engine';
+
 export type NoteGradeColor = 'correct' | 'timing_off' | 'missed' | 'default';
 
 export const GRADE_HEX_COLORS: Record<NoteGradeColor, string> = {
@@ -19,6 +21,7 @@ export interface SheetRenderer {
     transposeSemitones?: number,
   ): Promise<RenderSummary>;
   applyNoteGrades(grades: Record<string, NoteGradeColor>): number;
+  applyExtraNotes(extraNotes: ExtraNoteEvent[], keyFifths?: number): void;
   clearNoteGrades(): void;
   getMappedNoteIds(): string[];
   dispose(): void;

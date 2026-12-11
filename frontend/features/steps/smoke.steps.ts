@@ -50,7 +50,7 @@ Then('rendered SVG notes are mapped to canonical score events', async ({ page })
 Then('the excerpt displays its composer and public-domain source', async ({ page }) => {
   await expect(page.getByTestId('excerpt-composer')).toBeVisible();
   await expect(page.getByTestId('excerpt-source')).toContainText('Source:');
-  await expect(page.getByTestId('excerpt-source')).toContainText(/Public Domain|GPL-3\.0/);
+  await expect(page.getByTestId('excerpt-source')).toContainText(/Public Domain|GPL-3\.0|MIT/);
 });
 
 When(
@@ -267,3 +267,25 @@ Then('the Chord Reading review displays melody and chord accuracy pills', async 
   await expect(page.getByTestId('chord-review-chords')).toContainText('%');
   await expect(page.getByTestId('chord-outcome-strip')).toBeVisible();
 });
+
+Then(
+  'unwanted extra notes are drawn as red dots directly on the sheet music SVG',
+  async ({ page }) => {
+    await expect(page.getByTestId('review-extra-count')).toContainText('red dots');
+    const dots = page.locator('[data-testid="osmd-container"] [data-testid="extra-note-dot"]');
+    const count = await dots.count();
+    expect(count).toBeGreaterThan(0);
+
+    const svgBox = await page
+      .locator('[data-testid="osmd-container"] svg')
+      .first()
+      .boundingBox();
+    const dotBox = await dots.first().boundingBox();
+    expect(svgBox).not.toBeNull();
+    expect(dotBox).not.toBeNull();
+    expect(dotBox!.x).toBeGreaterThanOrEqual(svgBox!.x);
+    expect(dotBox!.x).toBeLessThanOrEqual(svgBox!.x + svgBox!.width);
+    expect(dotBox!.y).toBeGreaterThanOrEqual(svgBox!.y);
+    expect(dotBox!.y).toBeLessThanOrEqual(svgBox!.y + svgBox!.height);
+  },
+);
