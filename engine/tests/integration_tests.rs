@@ -640,23 +640,53 @@ fn extra_notes_during_whole_note_are_flagged_and_penalized() {
     assert_eq!(res.extra_notes, 3);
     assert_eq!(res.extra_note_events.len(), 3);
     assert_eq!(res.extra_note_events[0].measure_index, 0);
-    // Bar 0 C4 whole note must be downgraded to Missed (red) rather than counted Correct!
+    // Bar 0 C4 whole note is downgraded to Missed (red) without triple-penalizing Bar 1
     assert_eq!(res.note_outcomes[0].grade, NoteGrade::Missed);
     assert_eq!(res.note_outcomes[1].grade, NoteGrade::Correct);
-    // Both pitch and rhythm must be markedly reduced by the 3 unwanted extra notes
     assert!(
-        res.pitch_accuracy < 0.35,
+        (res.pitch_accuracy - 0.5).abs() < 0.01,
         "got pitch {}",
         res.pitch_accuracy
     );
     assert!(
-        res.rhythm_accuracy < 0.35,
+        (res.rhythm_accuracy - 0.5).abs() < 0.01,
         "got rhythm {}",
         res.rhythm_accuracy
     );
     assert!(
-        res.composite_score < 0.35,
+        (res.composite_score - 0.5).abs() < 0.01,
         "got composite {}",
         res.composite_score
+    );
+
+    // Also verify a single accidental brushed stray note only causes a mild penalty (> 94% on 7 notes)
+    let mut gentle_session = PracticeSession::from_rust(
+        sample_score(),
+        SessionConfig {
+            mode: SessionMode::RatedTempo,
+            bpm: 120.0,
+            live_coloring: false,
+            continuous_metronome: true,
+        },
+    );
+    for ev in [
+        note_on(48, 0.0),
+        note_on(60, 5.0),
+        note_on(61, 220.0), // 1 accidental stray brushed note
+        note_on(64, 500.0),
+        note_on(67, 1000.0),
+        note_on(72, 1500.0),
+        note_on(55, 2500.0),
+        note_on(67, 2505.0),
+    ] {
+        gentle_session.push_midi_rust(ev);
+    }
+    let gentle_res = gentle_session.finish_rust(&UserProfile::default(), &[]);
+    assert_eq!(gentle_res.extra_notes, 1);
+    assert_eq!(gentle_res.correct_notes, 7);
+    assert!(
+        gentle_res.composite_score > 0.94 && gentle_res.composite_score < 1.0,
+        "expected gentle dip from 1 stray note, got {}",
+        gentle_res.composite_score
     );
 }

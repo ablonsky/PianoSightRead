@@ -276,25 +276,27 @@ impl TempoGuidedEvaluator {
         let mut timing_off_notes = 0_u32;
         let mut missed_notes = 0_u32;
         let mut rhythm_sum = 0.0_f64;
+        // Track which extra_note_events already downgraded a held note so we don't double-penalize them
+        let mut extra_counted_as_restrike = vec![false; extra_note_events.len()];
 
         for (e_idx, expected) in self.score.strike_notes.iter().enumerate() {
             if let Some((p_idx, err_ms)) = matched_expected.get(&e_idx) {
                 let abs_err = err_ms.abs();
                 // Check if user hammered extra strikes of this same pitch while it should have stayed held
-                let held_restrikes = if expected.duration_beats >= 1.5 {
+                let mut held_restrikes = 0_usize;
+                if expected.duration_beats >= 1.5 {
                     let span_start = expected.onset_beats + 0.30;
                     let span_end = expected.onset_beats + expected.duration_beats - 0.12;
-                    extra_note_events
-                        .iter()
-                        .filter(|ev| {
-                            ev.midi_pitch == expected.midi_pitch
-                                && ev.beat_position >= span_start
-                                && ev.beat_position <= span_end
-                        })
-                        .count()
-                } else {
-                    0
-                };
+                    for (ev_idx, ev) in extra_note_events.iter().enumerate() {
+                        if ev.midi_pitch == expected.midi_pitch
+                            && ev.beat_position >= span_start
+                            && ev.beat_position <= span_end
+                        {
+                            held_restrikes += 1;
+                            extra_counted_as_restrike[ev_idx] = true;
+                        }
+                    }
+                }
 
                 let grade = if held_restrikes >= 2 {
                     // Repeated unwanted strikes during a held note (e.g., playing 4 C's in a C whole note)
@@ -334,12 +336,14 @@ impl TempoGuidedEvaluator {
         }
 
         let extra_notes = extra_note_events.len() as u32;
+        let stray_extra = extra_counted_as_restrike.iter().filter(|&&c| !c).count() as f64;
         let matched_pitches = (correct_notes + timing_off_notes) as f64;
-        // Full 1.0 penalty per unwanted note on pitch accuracy and 0.75 penalty on rhythm accuracy
+        // Moderate extra-note penalty so 1-2 brushed keys don't tank ELO, while held-note re-strikes
+        // (already penalized above via TimingOff/Missed) aren't double-counted and key-mashing still drops score.
         let pitch_accuracy =
-            (matched_pitches / (total_expected as f64 + extra_notes as f64)).clamp(0.0, 1.0);
+            (matched_pitches / (total_expected as f64 + 0.35 * stray_extra)).clamp(0.0, 1.0);
         let rhythm_accuracy =
-            (rhythm_sum / (total_expected as f64 + 0.75 * extra_notes as f64)).clamp(0.0, 1.0);
+            (rhythm_sum / (total_expected as f64 + 0.20 * stray_extra)).clamp(0.0, 1.0);
         let composite_score = (0.65 * pitch_accuracy + 0.35 * rhythm_accuracy).clamp(0.0, 1.0);
 
         EvaluationSummary {
