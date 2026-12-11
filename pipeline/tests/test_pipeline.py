@@ -8,7 +8,7 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
-from music21 import clef, corpus, key, meter
+from music21 import clef, corpus, expressions, key, meter, note, stream, tie
 
 from sightread_pipeline.analyzer import analyze_excerpt
 from sightread_pipeline.calibrator import format_qa_markdown, validate_calibration_anchors
@@ -253,3 +253,78 @@ def test_pdmx_curated_pack_loads_cleanly() -> None:
     assert any("Mozart" in s.composer for s in specs)
     assert all("bachelor" not in s.title.lower() for s in specs)
     assert all("clementine" not in s.title.lower() for s in specs)
+    assert all("christmas melody" not in s.title.lower() for s in specs)
+
+
+def test_clean_strips_cheat_sheet_text_expressions() -> None:
+    raw = corpus.parse("bach/bwv66.6.mxl")
+    first_m = next(iter(raw.parts[0].getElementsByClass(stream.Measure)))
+    first_m.insert(0.0, expressions.TextExpression("C"))
+    first_m.insert(1.0, expressions.TextExpression("D"))
+    grand = normalize_to_grand_staff(raw)
+    remaining_words = list(grand.recurse().getElementsByClass(expressions.TextExpression))
+    assert remaining_words == []
+
+
+def test_phrase_aware_slicer_prefers_12_bar_phrases_and_avoids_pickups() -> None:
+    # Build a synthetic 24-bar 3/4 score with clear cadences at bars 12 & 24 and a pickup at bar 8
+    sc = stream.Score()
+    rh = stream.Part(id="RH")
+    lh = stream.Part(id="LH")
+    for idx in range(1, 25):
+        m_r = stream.Measure(number=idx)
+        m_l = stream.Measure(number=idx)
+        if idx == 1:
+            m_r.insert(0, clef.TrebleClef())
+            m_r.insert(0, meter.TimeSignature("3/4"))
+            m_l.insert(0, clef.BassClef())
+            m_l.insert(0, meter.TimeSignature("3/4"))
+        if idx == 8:
+            # Cadence half-note followed by 2 eighth-note pickups into bar 9 (bad cut point!)
+            m_r.append(note.Note("G4", quarterLength=2.0))
+            m_r.append(note.Note("A4", quarterLength=0.5))
+            m_r.append(note.Note("B4", quarterLength=0.5))
+        elif idx in (12, 24):
+            # Clean whole-bar dotted-half cadence
+            m_r.append(note.Note("C5", quarterLength=3.0))
+        else:
+            m_r.append(note.Note("E4", quarterLength=1.0))
+            m_r.append(note.Note("F4", quarterLength=1.0))
+            m_r.append(note.Note("G4", quarterLength=1.0))
+        m_l.append(note.Note("C3", quarterLength=3.0))
+        rh.append(m_r)
+        lh.append(m_l)
+    sc.insert(0, rh)
+    sc.insert(0, lh)
+
+    excerpts = slice_score_into_excerpts(sc, window_measures=8, max_full_work_measures=16)
+    assert [(e.measure_start, e.measure_end) for e in excerpts] == [(1, 12), (13, 24)]
+
+
+def test_slicer_repairs_dangling_internal_ties() -> None:
+    sc = stream.Score()
+    rh = stream.Part(id="RH")
+    lh = stream.Part(id="LH")
+    for idx in range(1, 5):
+        m_r = stream.Measure(number=idx)
+        m_l = stream.Measure(number=idx)
+        if idx == 1:
+            m_r.insert(0, clef.TrebleClef())
+            m_r.insert(0, meter.TimeSignature("4/4"))
+            m_l.insert(0, clef.BassClef())
+            m_l.insert(0, meter.TimeSignature("4/4"))
+        n1 = note.Note("C5", quarterLength=4.0)
+        if idx == 2:
+            # Deliberately dangling tie="stop" with no preceding start
+            n1.tie = tie.Tie("stop")
+        m_r.append(n1)
+        m_l.append(note.Note("C3", quarterLength=4.0))
+        rh.append(m_r)
+        lh.append(m_l)
+    sc.insert(0, rh)
+    sc.insert(0, lh)
+
+    excerpts = slice_score_into_excerpts(sc, max_full_work_measures=16)
+    assert len(excerpts) == 1
+    rh_notes = list(excerpts[0].score.parts[0].recurse().notes)
+    assert all(n.tie is None for n in rh_notes)

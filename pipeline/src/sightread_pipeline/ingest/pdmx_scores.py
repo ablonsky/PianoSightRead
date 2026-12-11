@@ -510,7 +510,7 @@ def _process_pdmx_pack_entry_worker(
             sliced = slice_score_into_excerpts(
                 grand,
                 window_measures=8,
-                max_full_work_measures=12,
+                max_full_work_measures=16,
                 max_excerpts_per_work=spec.max_excerpts,
             )
         except (
