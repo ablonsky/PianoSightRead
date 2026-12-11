@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
+### Core Engine (Rust / WASM)
+- soften unwanted-note ELO penalty and avoid double-counting held-note re-strikes (`44aa32d`)
+
+### Frontend & Practice UI
+- render red unwanted-note dots directly on OSMD sheet music SVG (`c8554e7`)
+
+### Music Pipeline (Python)
+- add phrase-aware 6-16 bar slicing, repair ties, strip cheat-sheet words, and prune misattributed PDMX entries (`5307439`)
+
 ## [0.7.0] - 2026-12-10
 
 ### Core Engine (Rust / WASM)
