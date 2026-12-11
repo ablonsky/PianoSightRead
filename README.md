@@ -77,6 +77,8 @@ Run `make help` to see all available commands. Both hyphen (`test-back`) and und
 | `make dev` | Builds Rust WASM and starts the Vite dev server (`http://localhost:5173`) |
 | `make wasm` | Compiles `engine/` (Rust → WASM + `tsify` types) into `frontend/src/wasm-pkg` |
 | `make corpus-dev` | Generates the starter offline `frontend/public/corpus_dev.db` via Python (`music21`) |
+| `make corpus-full` | Builds the full Grade 1–8 `frontend/public/corpus.db` (PDMX + DaCapo + Rexiano + MuseTrainer + OpenHymnal + Nottingham) |
+| `make corpus-pd` | Builds an **App-Store-safe** `corpus.db` (`--exclude-gpl --strict-us-pd`: omits GPL-3.0 scores, PDMX `license_conflict` files, and post-1930 US copyright works) |
 | `make build` | Builds Rust WASM + production frontend bundle (`frontend/dist/`) |
 | `make test` | Runs **all** checks and tests (backend, WASM build, pipeline, frontend, behavior) |
 | `make test-back` / `make test_back` | Rust `cargo fmt --check`, `cargo clippy -- -D warnings`, and `cargo test` |
@@ -103,3 +105,11 @@ Releases never auto-push—review the commit & changelog locally, then run:
 git push origin main --follow-tags
 ```
 Pushing any `v*` tag automatically compiles the iPad `.ipa` on GitHub Actions and publishes a **GitHub Release** (`Releases` tab on GitHub) with the changelog notes and a 1-tap downloadable **`PianoSightRead-vX.Y.Z.ipa`** asset!
+
+---
+
+## Licensing, Attributions & Distribution Hygiene
+
+* **Application Code:** Licensed under **GNU GPL-3.0** (see [LICENSE](LICENSE)).
+* **Score Datasets & Attributions:** See [NOTICE.md](NOTICE.md) for complete citations, including **PDMX** (Long et al., 2024, Zenodo `15571083`, dataset **CC BY 4.0**, individual scores CC0 1.0 / Public Domain Mark 1.0), **DaCapo** (MIT), **Rexiano** (GPL-3.0, optional), **MuseTrainer**, **Open Hymnal Project**, **Nottingham Music Database**, and **music21 / CCARH** (Public Domain).
+* **App Store / Permissive Corpus Build:** Run `make corpus-pd` (`--exclude-gpl --strict-us-pd`) to automatically exclude GPL-3.0 score packs, PDMX `license_conflict` files, and post-1930 US copyright works.
