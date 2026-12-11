@@ -255,6 +255,13 @@ def test_pdmx_curated_pack_loads_cleanly() -> None:
     assert all("clementine" not in s.title.lower() for s in specs)
     assert all("christmas melody" not in s.title.lower() for s in specs)
 
+    # Strict US Public-Domain / App-Store mode excludes license_conflict and post-1930 works (e.g. Bartók)
+    strict_specs = load_pdmx_pack_specs(DEFAULT_PDMX_PACK_PATH, strict_us_pd=True)
+    assert len(strict_specs) >= 115
+    assert len(strict_specs) < len(specs)
+    assert all(s.us_public_domain_safe and not s.license_conflict for s in strict_specs)
+    assert all("bartók" not in s.composer.lower() for s in strict_specs)
+
 
 def test_clean_strips_cheat_sheet_text_expressions() -> None:
     raw = corpus.parse("bach/bwv66.6.mxl")

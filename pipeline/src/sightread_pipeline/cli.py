@@ -92,7 +92,12 @@ def main(argv: list[str] | None = None) -> int:
     full_parser.add_argument(
         "--exclude-gpl",
         action="store_true",
-        help="Exclude GPL-3.0 score packs (e.g. Rexiano) to build a strictly Public-Domain/App-Store-safe corpus",
+        help="Exclude GPL-3.0 score packs (e.g. Rexiano) for permissive / App-Store-safe builds",
+    )
+    full_parser.add_argument(
+        "--strict-us-pd",
+        action="store_true",
+        help="Exclude PDMX entries with license_conflict metadata or post-1930 US copyright (e.g. Bartók)",
     )
 
     pdmx_parser = subparsers.add_parser(
@@ -135,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             report_path=args.report,
             allow_download=not args.offline,
             include_gpl=not args.exclude_gpl,
+            strict_us_pd=args.strict_us_pd,
         )
         print(json.dumps(summary, indent=2))
         return 0

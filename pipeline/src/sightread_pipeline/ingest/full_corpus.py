@@ -226,6 +226,7 @@ def build_full_corpus(
     report_path: Path | None = None,
     allow_download: bool = True,
     include_gpl: bool = True,
+    strict_us_pd: bool = False,
 ) -> dict[str, object]:
     """Build the lower-grade-focused full corpus.db and optional Markdown QA report."""
     works: list[WorkRecord] = []
@@ -333,7 +334,10 @@ def build_full_corpus(
 
     # 1c. Curated Public Domain Grade 1-3 two-hand piano pack harvested from PDMX (parallel offline zip)
     if pdmx_pack_path.exists():
-        pdmx_records, pdmx_rej = collect_pdmx_pack_records(pdmx_pack_path)
+        pdmx_records, pdmx_rej = collect_pdmx_pack_records(
+            pdmx_pack_path,
+            strict_us_pd=strict_us_pd,
+        )
         rejections.extend(pdmx_rej)
         for work_rec, ex_pairs in pdmx_records:
             kept_ex: list[ExcerptRecord] = []

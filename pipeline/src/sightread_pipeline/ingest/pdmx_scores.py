@@ -131,6 +131,9 @@ class PdmxPackSpec:
     era: str
     pdmx_path: str
     max_excerpts: int = 2
+    pdmx_license: str = "CC0-1.0"
+    license_conflict: bool = False
+    us_public_domain_safe: bool = True
 
 
 @dataclass(frozen=True)
@@ -325,6 +328,8 @@ def harvest_pdmx_grade1_3_pack(
                 abs(npb - 7.5),
                 -rating,
             )
+            raw_lic = (row.get("license") or "").strip().lower()
+            lic_label = "CC0-1.0" if raw_lic == "cc-zero" else "Public Domain Mark 1.0"
             candidates.append(
                 {
                     "rank": score_rank,
@@ -335,6 +340,8 @@ def harvest_pdmx_grade1_3_pack(
                     "era": era,
                     "rating": rating,
                     "npb": npb,
+                    "pdmx_license": lic_label,
+                    "license_conflict": not no_conflict,
                 }
             )
 
@@ -433,6 +440,8 @@ def harvest_pdmx_grade1_3_pack(
             work_id = f"pdmx_{work_num:04d}"
             arc_name = f"scores/{work_id}.mxl"
             accepted_files.append((arc_name, mxl_blobs[member_name]))
+            is_post_1930_us = "bartók" in comp.lower() or "bartok" in comp.lower()
+            conflict = bool(meta.get("license_conflict", False))
             manifest_entries.append(
                 {
                     "work_id": work_id,
@@ -442,6 +451,9 @@ def harvest_pdmx_grade1_3_pack(
                     "era": str(meta["era"]),
                     "pdmx_path": str(meta["pdmx_path"]),
                     "max_excerpts": 3,
+                    "pdmx_license": str(meta.get("pdmx_license", "CC0-1.0")),
+                    "license_conflict": conflict,
+                    "us_public_domain_safe": (not conflict) and (not is_post_1930_us),
                 }
             )
 
@@ -476,10 +488,14 @@ def harvest_pdmx_grade1_3_pack(
     }
 
 
-def load_pdmx_pack_specs(pack_zip_path: Path) -> list[PdmxPackSpec]:
+def load_pdmx_pack_specs(
+    pack_zip_path: Path,
+    *,
+    strict_us_pd: bool = False,
+) -> list[PdmxPackSpec]:
     with zipfile.ZipFile(pack_zip_path, "r") as zf:
         data = json.loads(zf.read("manifest.json").decode("utf-8"))
-    return [
+    specs = [
         PdmxPackSpec(
             work_id=str(item["work_id"]),
             file=str(item["file"]),
@@ -488,9 +504,15 @@ def load_pdmx_pack_specs(pack_zip_path: Path) -> list[PdmxPackSpec]:
             era=str(item.get("era", "Classical")),
             pdmx_path=str(item.get("pdmx_path", "")),
             max_excerpts=int(item.get("max_excerpts", 3)),
+            pdmx_license=str(item.get("pdmx_license", "CC0-1.0")),
+            license_conflict=bool(item.get("license_conflict", False)),
+            us_public_domain_safe=bool(item.get("us_public_domain_safe", True)),
         )
         for item in data.get("pdmx_scores", [])
     ]
+    if strict_us_pd:
+        specs = [s for s in specs if s.us_public_domain_safe and not s.license_conflict]
+    return specs
 
 
 def _process_pdmx_pack_entry_worker(
@@ -568,8 +590,8 @@ def _process_pdmx_pack_entry_worker(
     difficulties = [ex.difficulty_rating for ex, _ in excerpts_with_hash]
     work = WorkRecord(
         work_id=spec.work_id,
-        source="PDMX Public Domain MusicXML Library",
-        source_license="Public Domain",
+        source="PDMX Public Domain MusicXML (Long et al., 2024)",
+        source_license=f"{spec.pdmx_license} · Dataset CC BY 4.0",
         title=spec.title,
         composer=spec.composer,
         era=spec.era,
@@ -585,12 +607,13 @@ def collect_pdmx_pack_records(
     pack_zip_path: Path,
     *,
     max_workers: int = 4,
+    strict_us_pd: bool = False,
 ) -> tuple[list[tuple[WorkRecord, list[tuple[ExcerptRecord, str]]]], list[tuple[str, str]]]:
     """Parse and analyze the offline PDMX Grade 1-3 pack in parallel (3x-4x faster builds)."""
     if not pack_zip_path.exists():
         return [], []
 
-    specs = load_pdmx_pack_specs(pack_zip_path)
+    specs = load_pdmx_pack_specs(pack_zip_path, strict_us_pd=strict_us_pd)
     payloads: list[tuple[PdmxPackSpec, bytes]] = []
     rejections: list[tuple[str, str]] = []
     with zipfile.ZipFile(pack_zip_path, "r") as zf:
@@ -615,12 +638,14 @@ def collect_pdmx_pack_records(
 
 def collect_pdmx_pack_works(
     pack_zip_path: Path,
+    *,
+    strict_us_pd: bool = False,
 ) -> tuple[list[LoadedPdmxWork], list[tuple[str, str]]]:
     """Load and normalize all curated Public Domain Grade 1-3 piano scores from the offline PDMX pack."""
     if not pack_zip_path.exists():
         return [], []
 
-    specs = load_pdmx_pack_specs(pack_zip_path)
+    specs = load_pdmx_pack_specs(pack_zip_path, strict_us_pd=strict_us_pd)
     loaded: list[LoadedPdmxWork] = []
     rejections: list[tuple[str, str]] = []
 
@@ -643,8 +668,8 @@ def collect_pdmx_pack_works(
                         title=spec.title,
                         composer=spec.composer,
                         era=spec.era,
-                        source="PDMX Public Domain MusicXML Library",
-                        source_license="Public Domain",
+                        source="PDMX Public Domain MusicXML (Long et al., 2024)",
+                        source_license=f"{spec.pdmx_license} · Dataset CC BY 4.0",
                         max_excerpts=spec.max_excerpts,
                         grand_staff=grand,
                     )
