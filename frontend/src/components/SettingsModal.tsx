@@ -319,6 +319,25 @@ export function SettingsModal({
             </button>
           </div>
         </section>
+
+        <section className="modal-section" data-testid="credits-section">
+          <h3>Score Sources &amp; Licenses</h3>
+          <p className="muted-copy">
+            All repertoire consists of human-composed scores with per-piece provenance shown in the
+            Library and Practice headers:
+          </p>
+          <p className="muted-copy">
+            <strong>PDMX Dataset</strong> (Long et al., 2024; Zenodo 15571083) — dataset licensed{' '}
+            <strong>CC BY 4.0</strong>, individual scores CC0 1.0 / Public Domain Mark 1.0 (sliced
+            and cleaned for sight-reading).
+          </p>
+          <p className="muted-copy">
+            Also includes scores from <strong>DaCapo</strong> (MIT), <strong>Rexiano</strong>{' '}
+            (GPL-3.0, optional), <strong>MuseTrainer</strong>, <strong>Open Hymnal Project</strong>,{' '}
+            <strong>Nottingham Music Database</strong>, and <strong>music21 / CCARH</strong>{' '}
+            (Public Domain). See <code>NOTICE.md</code> for full citations and App Store filtering.
+          </p>
+        </section>
       </div>
     </div>
   );

@@ -50,7 +50,9 @@ Then('rendered SVG notes are mapped to canonical score events', async ({ page })
 Then('the excerpt displays its composer and public-domain source', async ({ page }) => {
   await expect(page.getByTestId('excerpt-composer')).toBeVisible();
   await expect(page.getByTestId('excerpt-source')).toContainText('Source:');
-  await expect(page.getByTestId('excerpt-source')).toContainText(/Public Domain|GPL-3\.0|MIT/);
+  await expect(page.getByTestId('excerpt-source')).toContainText(
+    /Public Domain|GPL-3\.0|MIT|CC0-1\.0|CC BY 4\.0/,
+  );
 });
 
 When(
