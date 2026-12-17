@@ -6,6 +6,7 @@ export interface CountInOptions {
   secondaryAccentBeat?: number;
   continuousAfterCountIn: boolean;
   volume: number;
+  onScheduled?: (playStartPerfMs: number) => void;
   onBeat?: (beatNumber: number, isCountIn: boolean) => void;
   onPlayStart: (playStartPerfMs: number) => void;
 }
@@ -102,6 +103,7 @@ export class WebAudioMetronome {
 
       const playStartAudioSec = anchorAudioSec + countInBeats * secPerBeat;
       const playStartPerfMs = anchorPerfMs + countInBeats * msPerBeat;
+      options.onScheduled?.(playStartPerfMs);
       const startDelayMs = Math.max(0, Math.round(playStartPerfMs - performance.now()));
 
       const startTimer = window.setTimeout(() => {

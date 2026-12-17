@@ -295,15 +295,22 @@ export function usePracticeSession() {
 
       const currentPhase = phaseRef.current;
       const session = sessionRef.current;
-      if (!session || (currentPhase !== 'PLAYING' && currentPhase !== 'WAIT_MODE')) {
+      if (!session) {
+        return;
+      }
+      const isEarlyBeatOne =
+        currentPhase === 'COUNT_IN' &&
+        playStartPerfMsRef.current > 0 &&
+        event.timestamp_ms >= playStartPerfMsRef.current - 450;
+      if (currentPhase !== 'PLAYING' && currentPhase !== 'WAIT_MODE' && !isEarlyBeatOne) {
         return;
       }
 
       const relativeEvent: MidiInputEvent = {
         ...event,
         timestamp_ms:
-          currentPhase === 'PLAYING'
-            ? Math.max(0, event.timestamp_ms - playStartPerfMsRef.current)
+          currentPhase === 'PLAYING' || isEarlyBeatOne
+            ? event.timestamp_ms - playStartPerfMsRef.current
             : event.timestamp_ms,
       };
 
@@ -543,12 +550,16 @@ export function usePracticeSession() {
       );
       sessionRef.current = session;
 
+      playStartPerfMsRef.current = 0;
       metronomeRef.current?.startCountIn({
         bpm: pulse.clickBpm,
         beatsPerBar: pulse.clicksPerBar,
         secondaryAccentBeat: pulse.secondaryAccentBeat,
         continuousAfterCountIn: curSettings.continuousMetronome,
         volume: curSettings.metronomeVolume,
+        onScheduled: (scheduledStartMs) => {
+          playStartPerfMsRef.current = scheduledStartMs;
+        },
         onBeat: (beatNum, isCountIn) => {
           if (isCountIn) {
             setCountInBeat(beatNum);
@@ -576,7 +587,7 @@ export function usePracticeSession() {
             if (delta.completed) {
               void finalizeCurrentSession();
             }
-          }, 80);
+          }, 25);
         },
       });
     },
@@ -771,26 +782,30 @@ export function usePracticeSession() {
       const nativeMidi = nativeMidiRef.current;
       if (!nativeMidi) return 'MIDI service unavailable';
       try {
-        // First check standard CoreMIDI sources (USB / already-active BLE)
+        // Check CoreMIDI sources & refresh saved/connected BLE pianos
         const diag = await nativeMidi.refreshDiagnostics();
         setMidiDiagnostics(diag);
         setMidiLogs(diag.logs);
+        setBlePeripherals(diag.blePeripherals);
         const onlineCore = diag.sources.filter((s) => !s.offline);
         if (onlineCore.length > 0) {
           setMidiDevices(nativeMidi.getDevices());
           return `Connected: ${onlineCore.map((d) => d.name).join(', ')}`;
         }
 
-        // Fall back seamlessly to standard BLE-MIDI 1.0 discovery (catches OS-connected & advertising pianos)
-        const scanRes = await nativeMidi.scanBleMidi();
+        // Broad BLE sweep catches both standard BLE-MIDI pianos and devices omitting the 128-bit UUID
+        const scanRes = await nativeMidi.scanBleMidi(true);
         setBlePeripherals(scanRes.peripherals);
-        if (scanRes.peripherals.length === 1) {
-          await nativeMidi.connectBlePeripheral(scanRes.peripherals[0].id);
-          return `Connecting to ${scanRes.peripherals[0].name}...`;
+        const midiCandidates = scanRes.peripherals.filter(
+          (p) => p.isSaved || p.isMidiAdvertised || p.alreadyConnected,
+        );
+        if (midiCandidates.length === 1) {
+          await nativeMidi.connectBlePeripheral(midiCandidates[0].id);
+          return `Connecting to ${midiCandidates[0].name}...`;
         }
-        return scanRes.peripherals.length > 1
-          ? `Found ${scanRes.peripherals.length} pianos — tap Connect below.`
-          : 'Searching for Bluetooth MIDI pianos nearby...';
+        return scanRes.peripherals.length > 0
+          ? `Found ${scanRes.peripherals.length} device(s) — tap Connect below.`
+          : 'Sweeping for nearby Bluetooth MIDI pianos...';
       } catch (err: unknown) {
         return err instanceof Error ? err.message : String(err);
       }
@@ -811,6 +826,22 @@ export function usePracticeSession() {
       return err instanceof Error ? err.message : String(err);
     }
   }, []);
+
+  const pairNewPiano = useCallback(async (): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return connectMidi();
+    }
+    try {
+      // Always perform a fresh broad Bluetooth sweep even if another piano is currently connected
+      const res = await nativeMidiRef.current.scanBleMidi(true);
+      setBlePeripherals(res.peripherals);
+      return res.bluetoothState === 'poweredOn'
+        ? 'Sweeping for new Bluetooth pianos nearby (12s)... tap Connect when yours appears.'
+        : `Bluetooth state: ${res.bluetoothState}. Turn on Bluetooth in iPad Settings to pair a piano.`;
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, [connectMidi]);
 
   const openAppleMidiPicker = useCallback(async (): Promise<string> => {
     if (!isNativeIos() || !nativeMidiRef.current) {
@@ -848,9 +879,9 @@ export function usePracticeSession() {
       return 'Direct CoreBluetooth BLE MIDI scan is available on iPadOS.';
     }
     try {
-      const res = await nativeMidiRef.current.scanBleMidi();
+      const res = await nativeMidiRef.current.scanBleMidi(true);
       setBlePeripherals(res.peripherals);
-      return `Scanning BLE MIDI (BT state: ${res.bluetoothState})...`;
+      return `Sweeping BLE MIDI & nearby Bluetooth pianos (BT state: ${res.bluetoothState})...`;
     } catch (err: unknown) {
       return err instanceof Error ? err.message : String(err);
     }
@@ -862,7 +893,33 @@ export function usePracticeSession() {
     }
     try {
       await nativeMidiRef.current.connectBlePeripheral(id);
-      return 'Connecting via CoreBluetooth BLE-MIDI... see diagnostic log below.';
+      return 'Connecting to Bluetooth piano...';
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
+  const disconnectBlePeripheral = useCallback(async (id?: string): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return 'Direct BLE MIDI disconnect is available on iPadOS.';
+    }
+    try {
+      const next = await nativeMidiRef.current.disconnectBlePeripheral(id);
+      setBlePeripherals(next);
+      return 'Disconnected Bluetooth piano.';
+    } catch (err: unknown) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
+  const forgetBlePeripheral = useCallback(async (id: string, name?: string): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return 'Forget piano is available on iPadOS.';
+    }
+    try {
+      const next = await nativeMidiRef.current.forgetBlePeripheral(id);
+      setBlePeripherals(next);
+      return `Forgot ${name ?? 'piano'}. Tap "+ Pair New Piano" anytime to re-pair.`;
     } catch (err: unknown) {
       return err instanceof Error ? err.message : String(err);
     }
@@ -904,6 +961,7 @@ export function usePracticeSession() {
       beatsPerBar: number;
       secondaryAccentBeat?: number;
       continuousAfterCountIn: boolean;
+      onScheduled?: (playStartPerfMs: number) => void;
       onBeat: (beatNum: number, isCountIn: boolean) => void;
       onPlayStart: (startPerfMs: number) => void;
     }) => {
@@ -990,10 +1048,13 @@ export function usePracticeSession() {
     updateSettings,
     resetCalibration,
     connectMidi,
+    pairNewPiano,
     openAppleMidiPicker,
     refreshMidiDiagnostics,
     scanBleMidi,
     connectBlePeripheral,
+    disconnectBlePeripheral,
+    forgetBlePeripheral,
     clearMidiLogs,
     loadLeadSheetDetail,
     saveLeadSheetResult,

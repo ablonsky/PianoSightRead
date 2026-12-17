@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ExtraNoteEvent } from '../adapters/engine';
 import { OsmdSheetRenderer } from '../renderer/osmdRenderer';
 import type { NoteGradeColor } from '../renderer/types';
@@ -64,7 +64,7 @@ export function SheetMusicView({
     };
   }, [mxlBlob, measureCount, transposeSemitones, onRendered]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer || !mxlBlob || isLoading) return;
     if (Object.keys(noteGrades).length === 0) {

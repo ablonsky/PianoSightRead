@@ -1003,6 +1003,57 @@ body,
   border: 1px solid #e2ddd0;
 }
 
+.piano-list-block {
+  margin-top: 0.65rem;
+}
+
+.piano-list-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #5c594f;
+  margin-bottom: 0.25rem;
+}
+
+.ble-device-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.ble-device-tags {
+  font-size: 0.72rem;
+  color: #6b675c;
+}
+
+.ble-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.btn-danger-ghost {
+  background: transparent;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
+.other-ble-details {
+  margin-top: 0.55rem;
+  font-size: 0.8rem;
+  color: #5c594f;
+}
+
+.other-ble-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
 .diag-log {
   margin: 0;
   padding: 0.55rem;

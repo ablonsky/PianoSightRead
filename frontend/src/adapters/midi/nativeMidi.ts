@@ -130,11 +130,13 @@ export class NativeCoreMidiTransport implements MidiTransport {
     return diag;
   }
 
-  async scanBleMidi(): Promise<{ bluetoothState: string; peripherals: BleMidiPeripheralInfo[] }> {
+  async scanBleMidi(
+    broad = true,
+  ): Promise<{ bluetoothState: string; peripherals: BleMidiPeripheralInfo[] }> {
     if (!this.connected) {
       await this.connect();
     }
-    const res = await CoreMidi.scanBleMidi();
+    const res = await CoreMidi.scanBleMidi({ broad });
     this.blePeripherals = res.peripherals;
     return res;
   }
@@ -144,6 +146,24 @@ export class NativeCoreMidiTransport implements MidiTransport {
       await this.connect();
     }
     await CoreMidi.connectBlePeripheral({ id });
+  }
+
+  async disconnectBlePeripheral(id?: string): Promise<BleMidiPeripheralInfo[]> {
+    if (!this.connected) {
+      await this.connect();
+    }
+    const res = await CoreMidi.disconnectBlePeripheral(id ? { id } : {});
+    this.blePeripherals = res.peripherals;
+    return res.peripherals;
+  }
+
+  async forgetBlePeripheral(id: string): Promise<BleMidiPeripheralInfo[]> {
+    if (!this.connected) {
+      await this.connect();
+    }
+    const res = await CoreMidi.forgetBlePeripheral({ id });
+    this.blePeripherals = res.peripherals;
+    return res.peripherals;
   }
 
   async clearLogs(): Promise<void> {

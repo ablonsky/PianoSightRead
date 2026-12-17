@@ -13,10 +13,13 @@ export interface SettingsModalProps {
   lastPlayedNote: string | null;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onConnectMidi: () => Promise<string>;
+  onPairNewPiano: () => Promise<string>;
   onOpenApplePicker: () => Promise<string>;
   onRefreshDiagnostics: () => Promise<string>;
   onScanBleMidi: () => Promise<string>;
   onConnectBlePeripheral: (id: string) => Promise<string>;
+  onDisconnectBlePeripheral: (id?: string) => Promise<string>;
+  onForgetBlePeripheral: (id: string, name?: string) => Promise<string>;
   onClearLogs: () => Promise<void>;
   onResetCalibration: (startingRating: number) => void;
   onClose: () => void;
@@ -31,15 +34,19 @@ export function SettingsModal({
   lastPlayedNote,
   onUpdateSettings,
   onConnectMidi,
+  onPairNewPiano,
   onOpenApplePicker,
   onRefreshDiagnostics,
   onScanBleMidi,
   onConnectBlePeripheral,
+  onDisconnectBlePeripheral,
+  onForgetBlePeripheral,
   onClearLogs,
   onResetCalibration,
   onClose,
 }: SettingsModalProps) {
   const [midiMessage, setMidiMessage] = useState<string | null>(null);
+  const [isScanningNew, setIsScanningNew] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [startRating, setStartRating] = useState<number>(1000);
   const nativeIos = isNativeIos();
@@ -47,6 +54,13 @@ export function SettingsModal({
   async function handleConnectMidi() {
     const msg = await onConnectMidi();
     setMidiMessage(msg);
+  }
+
+  async function handlePairNewPiano() {
+    setIsScanningNew(true);
+    const msg = await onPairNewPiano();
+    setMidiMessage(msg);
+    window.setTimeout(() => setIsScanningNew(false), 12_000);
   }
 
   async function handleOpenApplePicker() {
@@ -65,7 +79,18 @@ export function SettingsModal({
   }
 
   async function handleConnectBle(id: string) {
+    setIsScanningNew(false);
     const msg = await onConnectBlePeripheral(id);
+    setMidiMessage(msg);
+  }
+
+  async function handleDisconnectBle(id: string) {
+    const msg = await onDisconnectBlePeripheral(id);
+    setMidiMessage(msg);
+  }
+
+  async function handleForgetBle(id: string, name: string) {
+    const msg = await onForgetBlePeripheral(id, name);
     setMidiMessage(msg);
   }
 
@@ -96,6 +121,16 @@ export function SettingsModal({
   }
 
   const hardwareDevices = midiDevices.filter((d) => d.source !== 'mock');
+  const pianoPeripherals = blePeripherals.filter(
+    (p) =>
+      p.state === 'connected' ||
+      p.state === 'connecting' ||
+      p.isSaved ||
+      p.isMidiAdvertised ||
+      p.looksLikePiano ||
+      p.alreadyConnected,
+  );
+  const otherBlePeripherals = blePeripherals.filter((p) => !pianoPeripherals.includes(p));
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" data-testid="settings-modal">
@@ -169,8 +204,27 @@ export function SettingsModal({
           <h3>MIDI Piano Connection</h3>
           <div className="midi-row">
             <button type="button" className="btn btn-primary" onClick={handleConnectMidi}>
-              {nativeIos ? 'Find Bluetooth Piano' : 'Scan / Connect Web MIDI Piano'}
+              {nativeIos ? 'Reconnect Piano' : 'Scan / Connect Web MIDI Piano'}
             </button>
+            {nativeIos && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  data-testid="pair-new-piano-btn"
+                  onClick={handlePairNewPiano}
+                >
+                  {isScanningNew ? 'Sweeping Nearby...' : '+ Pair New Piano'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={handleOpenApplePicker}
+                >
+                  Apple MIDI Picker
+                </button>
+              </>
+            )}
             {lastPlayedNote && <span className="badge">Last Key: {lastPlayedNote}</span>}
           </div>
           {midiMessage && <p className="muted-copy">{midiMessage}</p>}
@@ -185,27 +239,89 @@ export function SettingsModal({
             </strong>
           </p>
 
-          {nativeIos && blePeripherals.length > 0 && (
-            <ul className="diag-ble-list">
-              {blePeripherals.map((p) => {
-                const isConnected = p.state === 'connected';
-                return (
+          {nativeIos && pianoPeripherals.length > 0 && (
+            <div className="piano-list-block">
+              <div className="piano-list-label">Saved &amp; Nearby Bluetooth Pianos</div>
+              <ul className="diag-ble-list">
+                {pianoPeripherals.map((p) => {
+                  const isConnected = p.state === 'connected';
+                  const isConnecting = p.state === 'connecting';
+                  return (
+                    <li key={p.id} className="diag-ble-item">
+                      <span className="ble-device-meta">
+                        <strong>{p.name}</strong>
+                        <span className="ble-device-tags">
+                          {isConnected
+                            ? 'Connected'
+                            : isConnecting
+                              ? 'Connecting...'
+                              : p.isSaved
+                                ? 'Saved'
+                                : p.isMidiAdvertised
+                                  ? 'BLE-MIDI'
+                                  : 'Nearby'}
+                        </span>
+                      </span>
+                      <div className="ble-item-actions">
+                        {isConnected ? (
+                          <button
+                            type="button"
+                            className="btn btn-compact btn-secondary"
+                            onClick={() => void handleDisconnectBle(p.id)}
+                          >
+                            Disconnect
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-compact btn-primary"
+                            disabled={isConnecting}
+                            onClick={() => void handleConnectBle(p.id)}
+                          >
+                            {isConnecting ? 'Connecting...' : 'Connect'}
+                          </button>
+                        )}
+                        {(p.isSaved || isConnected || p.alreadyConnected) && (
+                          <button
+                            type="button"
+                            className="btn btn-compact btn-danger-ghost"
+                            onClick={() => void handleForgetBle(p.id, p.name)}
+                          >
+                            Forget
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {nativeIos && otherBlePeripherals.length > 0 && (
+            <details className="other-ble-details">
+              <summary>
+                Other nearby Bluetooth devices ({otherBlePeripherals.length}) — tap if your piano
+                uses a custom name
+              </summary>
+              <ul className="diag-ble-list">
+                {otherBlePeripherals.map((p) => (
                   <li key={p.id} className="diag-ble-item">
-                    <span>
+                    <span className="ble-device-meta">
                       <strong>{p.name}</strong>
-                      {isConnected ? ' · Connected' : ''}
+                      <span className="ble-device-tags">Bluetooth</span>
                     </span>
                     <button
                       type="button"
-                      className={`btn btn-compact ${isConnected ? 'btn-secondary' : 'btn-primary'}`}
+                      className="btn btn-compact btn-secondary"
                       onClick={() => void handleConnectBle(p.id)}
                     >
-                      {isConnected ? 'Reconnect' : 'Connect'}
+                      Try Connect
                     </button>
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+            </details>
           )}
 
           {nativeIos && (
@@ -217,7 +333,7 @@ export function SettingsModal({
                 onChange={(e) => onUpdateSettings({ showMidiDebug: e.target.checked })}
               />
               <span>
-                <strong>Show MIDI Debug Tools</strong> — Diagnostics log &amp; Apple legacy picker
+                <strong>Show MIDI Debug Tools</strong> — Diagnostics log &amp; CoreMIDI driver info
               </span>
             </label>
           )}

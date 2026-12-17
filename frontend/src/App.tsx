@@ -87,6 +87,18 @@ export function App() {
     [ps.activeExcerpt, ps.activeBpm],
   );
 
+  // Memoize the full corpus dropdown options so per-note live coloring never reconciles 500+ <option>s
+  const excerptOptions = useMemo(
+    () =>
+      ps.allExcerpts.map((ex) => (
+        <option key={ex.excerptId} value={ex.excerptId}>
+          Grade {ex.gradeBand} ({Math.round(ex.difficultyRating)}) — {ex.title} · {ex.composer} (mm.{' '}
+          {ex.measureStart}–{ex.measureEnd})
+        </option>
+      )),
+    [ps.allExcerpts],
+  );
+
   function handleGoHome() {
     ps.stopAndReturnToPreview();
     setLaunchedFromLibrary(false);
@@ -463,12 +475,7 @@ export function App() {
                   disabled={isBusyPlaying || ps.allExcerpts.length === 0}
                   onChange={(e) => void ps.selectManualExcerpt(e.target.value)}
                 >
-                  {ps.allExcerpts.map((ex) => (
-                    <option key={ex.excerptId} value={ex.excerptId}>
-                      Grade {ex.gradeBand} ({Math.round(ex.difficultyRating)}) — {ex.title} ·{' '}
-                      {ex.composer} (mm. {ex.measureStart}–{ex.measureEnd})
-                    </option>
-                  ))}
+                  {excerptOptions}
                 </select>
               </div>
             </footer>
@@ -516,10 +523,13 @@ export function App() {
           lastPlayedNote={ps.lastPlayedNote}
           onUpdateSettings={(patch) => void ps.updateSettings(patch)}
           onConnectMidi={ps.connectMidi}
+          onPairNewPiano={ps.pairNewPiano}
           onOpenApplePicker={ps.openAppleMidiPicker}
           onRefreshDiagnostics={ps.refreshMidiDiagnostics}
           onScanBleMidi={ps.scanBleMidi}
           onConnectBlePeripheral={ps.connectBlePeripheral}
+          onDisconnectBlePeripheral={ps.disconnectBlePeripheral}
+          onForgetBlePeripheral={ps.forgetBlePeripheral}
           onClearLogs={ps.clearMidiLogs}
           onResetCalibration={(r) => void ps.resetCalibration(r)}
           onClose={() => setShowSettings(false)}

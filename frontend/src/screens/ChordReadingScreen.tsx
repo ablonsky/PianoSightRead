@@ -28,6 +28,7 @@ export interface ChordReadingScreenProps {
     beatsPerBar: number;
     secondaryAccentBeat?: number;
     continuousAfterCountIn: boolean;
+    onScheduled?: (playStartPerfMs: number) => void;
     onBeat: (beatNum: number, isCountIn: boolean) => void;
     onPlayStart: (startPerfMs: number) => void;
   }) => void;
@@ -173,14 +174,25 @@ export function ChordReadingScreen({
     });
   }, [saveLeadSheetResult, stopPlayback]);
 
-  // Subscribe to shared MIDI input while playing a lead sheet
+  // Subscribe to shared MIDI input while playing a lead sheet (including early Beat 1 at end of count-in)
   useEffect(() => {
     return subscribeRawMidi((event) => {
       const session = sessionRef.current;
-      if (!session || phaseRef.current !== 'PLAYING') return;
+      const curPhase = phaseRef.current;
+      if (!session) return;
+      if (curPhase === 'COUNT_IN') {
+        if (
+          playStartPerfMsRef.current <= 0 ||
+          event.timestamp_ms < playStartPerfMsRef.current - 450
+        ) {
+          return;
+        }
+      } else if (curPhase !== 'PLAYING') {
+        return;
+      }
       const rel: MidiInputEvent = {
         ...event,
-        timestamp_ms: Math.max(0, event.timestamp_ms - playStartPerfMsRef.current),
+        timestamp_ms: event.timestamp_ms - playStartPerfMsRef.current,
       };
       const delta = session.pushMidi(rel);
       if (delta.newly_graded.length > 0) {
@@ -224,11 +236,15 @@ export function ChordReadingScreen({
     );
     sessionRef.current = session;
 
+    playStartPerfMsRef.current = 0;
     startMetronomeCountIn({
       bpm: pulse.clickBpm,
       beatsPerBar: pulse.clicksPerBar,
       secondaryAccentBeat: pulse.secondaryAccentBeat,
       continuousAfterCountIn: continuousMetronome,
+      onScheduled: (scheduledStartMs) => {
+        playStartPerfMsRef.current = scheduledStartMs;
+      },
       onBeat: (beatNum, isCountIn) => {
         if (isCountIn) setCountInBeat(beatNum);
       },
@@ -254,7 +270,7 @@ export function ChordReadingScreen({
           if (delta.completed) {
             void finalizeChordSession();
           }
-        }, 80);
+        }, 25);
       },
     });
   }, [
@@ -498,6 +514,7 @@ export function ChordReadingScreen({
                       </div>
                       <div className="library-card-badges">
                         <span className="badge badge-grade">Grade {ls.gradeBand}</span>
+                        <span className="badge">{ls.measureCount} bars</span>
                         <span className="badge">♩ = {ls.suggestedBpm}</span>
                         <span className="badge">
                           {ls.timeSigNum}/{ls.timeSigDen}

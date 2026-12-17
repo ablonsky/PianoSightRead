@@ -88,6 +88,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
   private readonly container: HTMLElement;
   private noteMap = new Map<string, VexFlowGraphicalNote[]>();
   private activeGrades: Record<string, NoteGradeColor> = {};
+  private paintedGrades = new Map<string, NoteGradeColor>();
   private activeExtraNotes: ExtraNoteEvent[] = [];
   private activeKeyFifths = 0;
   private activeTranspose = 0;
@@ -134,6 +135,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
     transposeSemitones = 0,
   ): Promise<RenderSummary> {
     this.activeGrades = {};
+    this.paintedGrades.clear();
     this.activeExtraNotes = [];
     this.noteMap.clear();
     this.activeTranspose = transposeSemitones;
@@ -178,6 +180,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
 
   clearNoteGrades(): void {
     this.activeGrades = {};
+    this.paintedGrades.clear();
     this.activeExtraNotes = [];
     this.removeExtraNotesLayer();
     for (const [noteId, notes] of this.noteMap.entries()) {
@@ -195,6 +198,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
   dispose(): void {
     this.noteMap.clear();
     this.activeGrades = {};
+    this.paintedGrades.clear();
     this.activeExtraNotes = [];
     this.removeExtraNotesLayer();
     this.osmd.clear();
@@ -202,6 +206,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
 
   private rebuildNoteMap(): void {
     this.noteMap.clear();
+    this.paintedGrades.clear();
     const measureList = this.osmd.GraphicSheet?.MeasureList;
     if (!measureList) return;
 
@@ -248,9 +253,17 @@ export class OsmdSheetRenderer implements SheetRenderer {
     let coloredCount = 0;
     for (const [noteId, notes] of this.noteMap.entries()) {
       const grade: NoteGradeColor = grades[noteId] ?? 'default';
-      for (const gNote of notes) {
-        this.colorGraphicalNote(gNote, grade);
-        this.tagNoteElements(gNote, noteId, grade);
+      const prevGrade: NoteGradeColor = this.paintedGrades.get(noteId) ?? 'default';
+      if (grade !== prevGrade) {
+        for (const gNote of notes) {
+          this.colorGraphicalNote(gNote, grade);
+          this.tagNoteElements(gNote, noteId, grade);
+        }
+        if (grade === 'default') {
+          this.paintedGrades.delete(noteId);
+        } else {
+          this.paintedGrades.set(noteId, grade);
+        }
       }
       if (grade !== 'default') {
         coloredCount += 1;
