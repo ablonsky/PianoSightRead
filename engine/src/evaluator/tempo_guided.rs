@@ -74,6 +74,26 @@ impl TempoGuidedEvaluator {
         onset_beats * self.ms_per_beat
     }
 
+    /// Live-coloring missed-note deadline: bounded by the gap to the next distinct note onset
+    /// so missed notes turn red on/before the next note instead of a full note later.
+    /// (Because `online_matched` remains false, a late strike inside `max_window_ms` still upgrades to TimingOff.)
+    fn live_miss_window_ms(&self, idx: usize) -> f64 {
+        let max_win = self.max_window_ms();
+        let good_win = self.good_window_ms();
+        let onset = self.score.strike_notes[idx].onset_beats;
+        let next_onset = self.score.strike_notes[idx + 1..]
+            .iter()
+            .find(|n| n.onset_beats > onset + 0.02)
+            .map(|n| n.onset_beats);
+        match next_onset {
+            Some(next) => {
+                let gap_ms = (next - onset) * self.ms_per_beat;
+                max_win.min((gap_ms * 0.72).max(good_win * 0.75))
+            }
+            None => max_win,
+        }
+    }
+
     pub fn push_midi(&mut self, event: MidiInputEvent) -> LiveFeedbackDelta {
         if event.kind != MidiKind::NoteOn || event.velocity == 0 {
             return self.empty_delta(None);
@@ -115,9 +135,26 @@ impl TempoGuidedEvaluator {
             self.rolling_drift_ms =
                 (self.rolling_drift_ms + drift_alpha * err_ms).clamp(-1500.0, 1500.0);
 
-            self.advance_step_to_beat(self.score.strike_notes[idx].onset_beats);
+            let matched_onset = self.score.strike_notes[idx].onset_beats;
+            self.advance_step_to_beat(matched_onset);
 
             if self.live_coloring {
+                // Immediately mark any strictly earlier skipped notes as missed instead of waiting for tick()
+                for (prev_idx, prev_note) in self.score.strike_notes.iter().enumerate() {
+                    if prev_note.onset_beats >= matched_onset - 0.05 {
+                        break;
+                    }
+                    if !self.online_matched[prev_idx] && !self.online_missed_emitted[prev_idx] {
+                        self.online_missed_emitted[prev_idx] = true;
+                        newly_graded.push(NoteOutcome {
+                            note_id: prev_note.note_id.clone(),
+                            grade: NoteGrade::Missed,
+                            timing_error_ms: None,
+                            played_pitch: None,
+                        });
+                    }
+                }
+
                 let grade = if err_ms.abs() <= good_win {
                     NoteGrade::Correct
                 } else {
@@ -132,6 +169,38 @@ impl TempoGuidedEvaluator {
             }
         } else if self.live_coloring {
             wrong_pitch_flash = Some(event.midi_pitch);
+            // If the user struck a wrong pitch right on an unmatched expected beat, color that note
+            // immediately on the exact beat (leaving online_matched=false so a quick correction still upgrades it).
+            let mut closest_at_beat: Option<(usize, u8, f64)> = None;
+            for (idx, expected) in self.score.strike_notes.iter().enumerate() {
+                if self.online_matched[idx] || self.online_missed_emitted[idx] {
+                    continue;
+                }
+                let target_ms = self.expected_ms(expected.onset_beats) + self.rolling_drift_ms;
+                let abs_err = (event.timestamp_ms - target_ms).abs();
+                if abs_err <= good_win {
+                    let pitch_dist = expected.midi_pitch.abs_diff(event.midi_pitch);
+                    let is_better = match closest_at_beat {
+                        None => true,
+                        Some((_, best_dist, best_err)) => {
+                            pitch_dist < best_dist
+                                || (pitch_dist == best_dist && abs_err < best_err)
+                        }
+                    };
+                    if is_better {
+                        closest_at_beat = Some((idx, pitch_dist, abs_err));
+                    }
+                }
+            }
+            if let Some((idx, _, _)) = closest_at_beat {
+                self.online_missed_emitted[idx] = true;
+                newly_graded.push(NoteOutcome {
+                    note_id: self.score.strike_notes[idx].note_id.clone(),
+                    grade: NoteGrade::WrongPitch,
+                    timing_error_ms: None,
+                    played_pitch: Some(event.midi_pitch),
+                });
+            }
         }
 
         LiveFeedbackDelta {
@@ -152,8 +221,9 @@ impl TempoGuidedEvaluator {
             if self.online_matched[idx] || self.online_missed_emitted[idx] {
                 continue;
             }
-            let deadline_ms =
-                self.expected_ms(expected.onset_beats) + self.rolling_drift_ms + max_win;
+            let deadline_ms = self.expected_ms(expected.onset_beats)
+                + self.rolling_drift_ms
+                + self.live_miss_window_ms(idx);
             if current_ms > deadline_ms {
                 self.online_missed_emitted[idx] = true;
                 latest_beat = Some(expected.onset_beats);

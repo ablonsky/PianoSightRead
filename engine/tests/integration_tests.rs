@@ -690,3 +690,89 @@ fn extra_notes_during_whole_note_are_flagged_and_penalized() {
         gentle_res.composite_score
     );
 }
+
+#[test]
+fn live_coloring_grades_exact_note_immediately_without_one_note_delay() {
+    // Four eighth notes at 80 BPM (750ms/beat => 375ms per eighth note)
+    let score = ExcerptScore {
+        excerpt_id: "live_color_timing_check".into(),
+        difficulty_rating: 650.0,
+        suggested_bpm: 80,
+        skill_tags: vec!["eighth_notes".into()],
+        notes: vec![
+            ExpectedNote {
+                note_id: "m0_s1_b0_p60".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 60,
+                onset_beats: 0.0,
+                duration_beats: 0.5,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+            ExpectedNote {
+                note_id: "m0_s1_b240_p62".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 62,
+                onset_beats: 0.5,
+                duration_beats: 0.5,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+            ExpectedNote {
+                note_id: "m0_s1_b480_p64".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 64,
+                onset_beats: 1.0,
+                duration_beats: 0.5,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+            ExpectedNote {
+                note_id: "m0_s1_b720_p65".into(),
+                measure_index: 0,
+                staff: 1,
+                midi_pitch: 65,
+                onset_beats: 1.5,
+                duration_beats: 0.5,
+                is_tied_continuation: false,
+                skill_tags: vec![],
+            },
+        ],
+    };
+
+    let mut session = PracticeSession::from_rust(
+        score,
+        SessionConfig {
+            mode: SessionMode::RatedTempo,
+            bpm: 80.0,
+            live_coloring: true,
+            continuous_metronome: true,
+        },
+    );
+
+    // 1. Slightly early Beat 1 strike (-50ms) grades immediately on Beat 1
+    let d1 = session.push_midi_rust(note_on(60, -50.0));
+    assert_eq!(d1.newly_graded.len(), 1);
+    assert_eq!(d1.newly_graded[0].note_id, "m0_s1_b0_p60");
+    assert_eq!(d1.newly_graded[0].grade, NoteGrade::Correct);
+
+    // 2. Wrong pitch (63 instead of 62) on note 2 (375ms) turns note 2 red immediately on that beat
+    let d2_wrong = session.push_midi_rust(note_on(63, 375.0));
+    assert_eq!(d2_wrong.newly_graded.len(), 1);
+    assert_eq!(d2_wrong.newly_graded[0].note_id, "m0_s1_b240_p62");
+    assert_eq!(d2_wrong.newly_graded[0].grade, NoteGrade::WrongPitch);
+
+    // 3. Skip note 3 (750ms) and play note 4 (1125ms) -> note 3 is immediately marked Missed alongside note 4 Correct
+    let d4 = session.push_midi_rust(note_on(65, 1125.0));
+    assert!(d4
+        .newly_graded
+        .iter()
+        .any(|o| o.note_id == "m0_s1_b480_p64" && o.grade == NoteGrade::Missed));
+    assert!(d4
+        .newly_graded
+        .iter()
+        .any(|o| o.note_id == "m0_s1_b720_p65" && o.grade == NoteGrade::Correct));
+}

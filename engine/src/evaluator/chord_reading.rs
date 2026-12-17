@@ -108,6 +108,23 @@ impl ChordReadingEvaluator {
         onset_beats * self.ms_per_beat
     }
 
+    fn live_miss_window_ms(&self, idx: usize) -> f64 {
+        let max_win = self.max_window_ms();
+        let good_win = self.good_window_ms();
+        let onset = self.melody_notes[idx].onset_beats;
+        let next_onset = self.melody_notes[idx + 1..]
+            .iter()
+            .find(|n| n.onset_beats > onset + 0.02)
+            .map(|n| n.onset_beats);
+        match next_onset {
+            Some(next) => {
+                let gap_ms = (next - onset) * self.ms_per_beat;
+                max_win.min((gap_ms * 0.72).max(good_win * 0.75))
+            }
+            None => max_win,
+        }
+    }
+
     pub fn push_midi(&mut self, event: MidiInputEvent) -> LiveFeedbackDelta {
         if event.kind != MidiKind::NoteOn || event.velocity == 0 {
             return self.empty_delta();
@@ -147,9 +164,26 @@ impl ChordReadingEvaluator {
             };
             self.rolling_drift_ms =
                 (self.rolling_drift_ms + drift_alpha * err_ms).clamp(-1500.0, 1500.0);
-            self.advance_chord_to_beat(self.melody_notes[idx].onset_beats);
+            let matched_onset = self.melody_notes[idx].onset_beats;
+            self.advance_chord_to_beat(matched_onset);
 
             if self.live_coloring {
+                for (prev_idx, prev_note) in self.melody_notes.iter().enumerate() {
+                    if prev_note.onset_beats >= matched_onset - 0.05 {
+                        break;
+                    }
+                    if !self.online_melody_matched[prev_idx] && !self.online_melody_missed[prev_idx]
+                    {
+                        self.online_melody_missed[prev_idx] = true;
+                        newly_graded.push(NoteOutcome {
+                            note_id: prev_note.note_id.clone(),
+                            grade: NoteGrade::Missed,
+                            timing_error_ms: None,
+                            played_pitch: None,
+                        });
+                    }
+                }
+
                 let grade = if err_ms.abs() <= good_win {
                     NoteGrade::Correct
                 } else {
@@ -174,7 +208,6 @@ impl ChordReadingEvaluator {
     }
 
     pub fn tick(&mut self, current_ms: f64) -> LiveFeedbackDelta {
-        let max_win = self.max_window_ms();
         let mut newly_graded = Vec::new();
         let mut latest_beat: Option<f64> = None;
 
@@ -182,8 +215,9 @@ impl ChordReadingEvaluator {
             if self.online_melody_matched[idx] || self.online_melody_missed[idx] {
                 continue;
             }
-            let deadline_ms =
-                self.expected_ms(expected.onset_beats) + self.rolling_drift_ms + max_win;
+            let deadline_ms = self.expected_ms(expected.onset_beats)
+                + self.rolling_drift_ms
+                + self.live_miss_window_ms(idx);
             if current_ms > deadline_ms {
                 self.online_melody_missed[idx] = true;
                 latest_beat = Some(expected.onset_beats);
