@@ -18,12 +18,25 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         CAPPluginMethod(name: "refreshDiagnostics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanBleMidi", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "connectBlePeripheral", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "disconnectBlePeripheral", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forgetBlePeripheral", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearLogs", returnType: CAPPluginReturnPromise)
     ]
 
     private static let bleMidiServiceUUID = CBUUID(string: "03B80E5A-EDE8-4B33-A751-6CE34EC4C700")
     private static let bleMidiCharUUID = CBUUID(string: "7772E5DB-3868-4112-A1A9-F2669D106BF3")
     private static let lastBlePeripheralKey = "PianoSightRead.LastBleMidiPeripheralUUID"
+    private static let savedBlePianosKey = "PianoSightRead.SavedBleMidiPianos"
+    private static let forgottenBlePianosKey = "PianoSightRead.ForgottenBleMidiUUIDs"
+    private static let pianoNameKeywords: [String] = [
+        "midi", "piano", "keyboard", "roland", "yamaha", "casio", "kawai", "korg",
+        "nord", "donner", "alesis", "arturia", "akai", "m-audio", "novation",
+        "studiologic", "dexibell", "widi", "cme", "quicco", "mi.1", "m-vave",
+        "sinco", "chocolate", "fp-", "cdp", "px-", "ap-", "gp-", "clp", "csp",
+        "cvp", "psr", "dgx", "kdp", "kross", "krome", "keystation", "keylab",
+        "launchkey", "oxygen", "mpk", "minilab", "lumi", "roli", "seaboard",
+        "synth", "stage", "clavinova", "privia", "celviano", "digital"
+    ]
 
     // Standard CoreMIDI state
     private var midiClient = MIDIClientRef()
@@ -34,11 +47,15 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     // CoreBluetooth diagnostic & direct BLE-MIDI fallback state
     private var centralManager: CBCentralManager?
     private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
+    private var peripheralAdvNames: [UUID: String] = [:]
     private var peripheralRssi: [UUID: Int] = [:]
     private var alreadyConnectedIds = Set<UUID>()
+    private var midiAdvertisedIds = Set<UUID>()
     private var activeBlePeripheral: CBPeripheral?
     private var activeBleChar: CBCharacteristic?
     private var pendingScanAfterPowerOn = false
+    private var pendingBroadScan = false
+    private var broadScanActive = false
     private var pendingAutoConnect = false
     private var scanStopWorkItem: DispatchWorkItem?
     private var rxBlePacketCount = 0
@@ -63,15 +80,17 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         let sources = listSources()
         emitLog("CoreMIDI connect: activateStatus=\(actStatus), sources=\(sources.count)")
 
-        // If no online CoreMIDI source is present, automatically attempt standard BLE-MIDI reconnect
+        // Hydrate saved pianos and automatically attempt BLE-MIDI reconnect if no CoreMIDI source is online
+        ensureCentralManager()
         let hasOnlineCoreMidi = sources.contains { ($0["offline"] as? Bool) == false }
-        if !hasOnlineCoreMidi {
-            ensureCentralManager()
-            if let cm = centralManager, cm.state == .poweredOn {
+        if let cm = centralManager, cm.state == .poweredOn {
+            hydrateSavedPeripherals(cm)
+            if !hasOnlineCoreMidi {
                 attemptAutoReconnectBle(cm)
-            } else {
-                pendingAutoConnect = true
             }
+            notifyBleDevicesChanged()
+        } else if !hasOnlineCoreMidi {
+            pendingAutoConnect = true
         }
 
         call.resolve(["devices": listSources()])
@@ -145,6 +164,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
 
         ensureCentralManager()
         if let cm = centralManager, cm.state == .poweredOn {
+            hydrateSavedPeripherals(cm)
             refreshRetrievedConnectedPeripherals(cm)
         }
 
@@ -178,13 +198,15 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
             return
         }
 
+        let broad = call.getBool("broad") ?? true
         let stateStr = describeCentralState(cm.state)
-        emitLog("BLE scan requested (state=\(stateStr))")
+        emitLog("BLE scan requested (broad=\(broad), state=\(stateStr))")
 
         if cm.state == .poweredOn {
-            startBleScan(cm)
+            startBleScan(cm, broad: broad)
         } else {
             pendingScanAfterPowerOn = true
+            pendingBroadScan = broad
             emitLog("Waiting for CBCentralManager poweredOn before scanning...")
         }
 
@@ -218,15 +240,97 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
             return
         }
 
+        // User explicitly selected this piano — un-forget it if previously forgotten
+        removeForgottenId(idStr)
+
+        // Cleanly disconnect any different active BLE piano before switching
+        if let prev = activeBlePeripheral, prev.identifier != peripheral.identifier {
+            if let ch = activeBleChar, prev.state == .connected {
+                prev.setNotifyValue(false, for: ch)
+            }
+            cm.cancelPeripheralConnection(prev)
+            activeBleChar = nil
+            activeBlePeripheral = nil
+        }
+
         cm.stopScan()
+        broadScanActive = false
+        scanStopWorkItem?.cancel()
         activeBlePeripheral = peripheral
         activeBleChar = nil
         rxBlePacketCount = 0
         peripheral.delegate = self
 
-        emitLog("BLE connecting to '\(peripheral.name ?? "Unnamed")' (\(uuid.uuidString))...")
+        let displayName = peripheralDisplayName(peripheral)
+        emitLog("BLE connecting to '\(displayName)' (\(uuid.uuidString))...")
         cm.connect(peripheral, options: nil)
+        notifyBleDevicesChanged()
         call.resolve()
+    }
+
+    @objc func disconnectBlePeripheral(_ call: CAPPluginCall) {
+        let idStr = call.getString("id")
+        if let idStr = idStr, let uuid = UUID(uuidString: idStr) {
+            if let target = discoveredPeripherals[uuid] ?? (activeBlePeripheral?.identifier == uuid ? activeBlePeripheral : nil) {
+                if activeBlePeripheral?.identifier == uuid, let ch = activeBleChar, target.state == .connected {
+                    target.setNotifyValue(false, for: ch)
+                }
+                centralManager?.cancelPeripheralConnection(target)
+                if activeBlePeripheral?.identifier == uuid {
+                    activeBleChar = nil
+                    activeBlePeripheral = nil
+                }
+                emitLog("Disconnected BLE piano '\(peripheralDisplayName(target))'")
+            }
+        } else if let active = activeBlePeripheral {
+            if let ch = activeBleChar, active.state == .connected {
+                active.setNotifyValue(false, for: ch)
+            }
+            centralManager?.cancelPeripheralConnection(active)
+            emitLog("Disconnected active BLE piano '\(peripheralDisplayName(active))'")
+            activeBleChar = nil
+            activeBlePeripheral = nil
+        }
+        notifyBleDevicesChanged()
+        notifyDevicesChanged()
+        call.resolve(["peripherals": listBlePeripherals()])
+    }
+
+    @objc func forgetBlePeripheral(_ call: CAPPluginCall) {
+        guard let idStr = call.getString("id") else {
+            call.reject("Missing peripheral id")
+            return
+        }
+        let uuid = UUID(uuidString: idStr)
+
+        if let uuid = uuid {
+            if let active = activeBlePeripheral, active.identifier == uuid {
+                if let ch = activeBleChar, active.state == .connected {
+                    active.setNotifyValue(false, for: ch)
+                }
+                centralManager?.cancelPeripheralConnection(active)
+                activeBleChar = nil
+                activeBlePeripheral = nil
+            } else if let known = discoveredPeripherals[uuid], known.state == .connected || known.state == .connecting {
+                centralManager?.cancelPeripheralConnection(known)
+            }
+            discoveredPeripherals.removeValue(forKey: uuid)
+            peripheralAdvNames.removeValue(forKey: uuid)
+            peripheralRssi.removeValue(forKey: uuid)
+            alreadyConnectedIds.remove(uuid)
+            midiAdvertisedIds.remove(uuid)
+        }
+
+        removeSavedPiano(idStr)
+        addForgottenId(idStr)
+        if UserDefaults.standard.string(forKey: Self.lastBlePeripheralKey) == idStr {
+            UserDefaults.standard.removeObject(forKey: Self.lastBlePeripheralKey)
+        }
+
+        emitLog("Forgot BLE piano \(idStr)")
+        notifyBleDevicesChanged()
+        notifyDevicesChanged()
+        call.resolve(["peripherals": listBlePeripherals()])
     }
 
     // MARK: - Picker Dismiss Handling
@@ -454,61 +558,208 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         }
     }
 
+    private func loadSavedPianos() -> [String: String] {
+        var saved = UserDefaults.standard.dictionary(forKey: Self.savedBlePianosKey) as? [String: String] ?? [:]
+        // Migrate legacy single lastBlePeripheralKey into saved list if not forgotten
+        if let legacyId = UserDefaults.standard.string(forKey: Self.lastBlePeripheralKey),
+           saved[legacyId] == nil,
+           !loadForgottenIds().contains(legacyId) {
+            saved[legacyId] = "Saved Bluetooth Piano"
+        }
+        return saved
+    }
+
+    private func savePiano(id: String, name: String) {
+        var saved = loadSavedPianos()
+        saved[id] = name
+        UserDefaults.standard.set(saved, forKey: Self.savedBlePianosKey)
+        UserDefaults.standard.set(id, forKey: Self.lastBlePeripheralKey)
+    }
+
+    private func removeSavedPiano(_ id: String) {
+        var saved = loadSavedPianos()
+        saved.removeValue(forKey: id)
+        UserDefaults.standard.set(saved, forKey: Self.savedBlePianosKey)
+    }
+
+    private func loadForgottenIds() -> Set<String> {
+        let arr = UserDefaults.standard.stringArray(forKey: Self.forgottenBlePianosKey) ?? []
+        return Set(arr)
+    }
+
+    private func addForgottenId(_ id: String) {
+        var set = loadForgottenIds()
+        set.insert(id)
+        UserDefaults.standard.set(Array(set), forKey: Self.forgottenBlePianosKey)
+    }
+
+    private func removeForgottenId(_ id: String) {
+        var set = loadForgottenIds()
+        if set.remove(id) != nil {
+            UserDefaults.standard.set(Array(set), forKey: Self.forgottenBlePianosKey)
+        }
+    }
+
+    private func peripheralDisplayName(_ peripheral: CBPeripheral) -> String {
+        if let name = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        if let adv = peripheralAdvNames[peripheral.identifier]?.trimmingCharacters(in: .whitespacesAndNewlines), !adv.isEmpty {
+            return adv
+        }
+        if let savedName = loadSavedPianos()[peripheral.identifier.uuidString], !savedName.isEmpty {
+            return savedName
+        }
+        return "Unnamed BLE Device"
+    }
+
+    private func nameLooksLikePiano(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return Self.pianoNameKeywords.contains { lower.contains($0) }
+    }
+
+    private func hydrateSavedPeripherals(_ cm: CBCentralManager) {
+        let saved = loadSavedPianos()
+        let uuids = saved.keys.compactMap { UUID(uuidString: $0) }
+        guard !uuids.isEmpty else { return }
+        for p in cm.retrievePeripherals(withIdentifiers: uuids) {
+            discoveredPeripherals[p.identifier] = p
+            midiAdvertisedIds.insert(p.identifier)
+        }
+    }
+
     private func refreshRetrievedConnectedPeripherals(_ cm: CBCentralManager) {
+        let forgotten = loadForgottenIds()
         let connected = cm.retrieveConnectedPeripherals(withServices: [Self.bleMidiServiceUUID])
         alreadyConnectedIds.removeAll()
         for p in connected {
+            if forgotten.contains(p.identifier.uuidString) && activeBlePeripheral?.identifier != p.identifier {
+                continue
+            }
             discoveredPeripherals[p.identifier] = p
             alreadyConnectedIds.insert(p.identifier)
-            emitLog("OS already-connected BLE MIDI peripheral: '\(p.name ?? "Unnamed")' (state=\(describePeripheralState(p.state)))")
+            midiAdvertisedIds.insert(p.identifier)
+            emitLog("OS already-connected BLE MIDI peripheral: '\(peripheralDisplayName(p))' (state=\(describePeripheralState(p.state)))")
         }
     }
 
-    private func startBleScan(_ cm: CBCentralManager) {
+    private func startBleScan(_ cm: CBCentralManager, broad: Bool) {
         scanStopWorkItem?.cancel()
+        cm.stopScan()
+        broadScanActive = broad
+
+        // Drop stale disconnected non-saved discoveries before starting a fresh sweep
+        let savedIds = Set(loadSavedPianos().keys)
+        for (uuid, p) in discoveredPeripherals {
+            let isSaved = savedIds.contains(uuid.uuidString)
+            let isActive = activeBlePeripheral?.identifier == uuid
+            if !isSaved && !isActive && p.state != .connected && p.state != .connecting {
+                discoveredPeripherals.removeValue(forKey: uuid)
+                peripheralRssi.removeValue(forKey: uuid)
+                peripheralAdvNames.removeValue(forKey: uuid)
+                midiAdvertisedIds.remove(uuid)
+            }
+        }
+
+        hydrateSavedPeripherals(cm)
         refreshRetrievedConnectedPeripherals(cm)
 
-        cm.scanForPeripherals(
-            withServices: [Self.bleMidiServiceUUID],
-            options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
-        )
-        emitLog("Scanning for BLE-MIDI service 03B80E5A-... (10s)...")
+        if broad {
+            // Broad Bluetooth sweep catches pianos that omit the 128-bit MIDI UUID from primary adverts
+            cm.scanForPeripherals(
+                withServices: nil,
+                options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+            )
+            emitLog("Broad BLE sweep started (all nearby MIDI & Bluetooth pianos, 12s)...")
+        } else {
+            cm.scanForPeripherals(
+                withServices: [Self.bleMidiServiceUUID],
+                options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+            )
+            emitLog("Scanning for BLE-MIDI service 03B80E5A-... (10s)...")
+        }
         notifyBleDevicesChanged()
 
+        let duration = broad ? 12.0 : 10.0
         let stopWork = DispatchWorkItem { [weak self, weak cm] in
             cm?.stopScan()
-            self?.emitLog("BLE-MIDI scan finished (found \(self?.discoveredPeripherals.count ?? 0) peripheral(s))")
+            self?.broadScanActive = false
+            self?.emitLog("BLE scan finished (found \(self?.discoveredPeripherals.count ?? 0) device(s))")
             self?.notifyBleDevicesChanged()
         }
         scanStopWorkItem = stopWork
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10.0, execute: stopWork)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: stopWork)
     }
 
     private func listBlePeripherals() -> [[String: Any]] {
-        return discoveredPeripherals.values
-            .sorted { ($0.name ?? "") < ($1.name ?? "") }
-            .map { p in
-                [
-                    "id": p.identifier.uuidString,
-                    "name": p.name ?? "Unnamed BLE MIDI",
-                    "rssi": peripheralRssi[p.identifier] ?? 0,
-                    "state": describePeripheralState(p.state),
-                    "alreadyConnected": alreadyConnectedIds.contains(p.identifier)
-                ]
-            }
+        let saved = loadSavedPianos()
+        var entries: [[String: Any]] = []
+        var seenIds = Set<String>()
+
+        for p in discoveredPeripherals.values {
+            let idStr = p.identifier.uuidString
+            seenIds.insert(idStr)
+            let name = peripheralDisplayName(p)
+            let isSaved = saved[idStr] != nil
+            let isMidi = midiAdvertisedIds.contains(p.identifier) || alreadyConnectedIds.contains(p.identifier) || isSaved
+            let looksPiano = isMidi || nameLooksLikePiano(name)
+            entries.append([
+                "id": idStr,
+                "name": name,
+                "rssi": peripheralRssi[p.identifier] ?? 0,
+                "state": describePeripheralState(p.state),
+                "alreadyConnected": alreadyConnectedIds.contains(p.identifier),
+                "isSaved": isSaved,
+                "isMidiAdvertised": isMidi,
+                "looksLikePiano": looksPiano
+            ])
+        }
+
+        // Also surface any saved pianos not currently returned by retrievePeripherals so the user can Forget them
+        for (idStr, savedName) in saved where !seenIds.contains(idStr) {
+            entries.append([
+                "id": idStr,
+                "name": savedName,
+                "rssi": 0,
+                "state": "disconnected",
+                "alreadyConnected": false,
+                "isSaved": true,
+                "isMidiAdvertised": true,
+                "looksLikePiano": true
+            ])
+        }
+
+        return entries.sorted { a, b in
+            let aConn = (a["state"] as? String) == "connected"
+            let bConn = (b["state"] as? String) == "connected"
+            if aConn != bConn { return aConn }
+            let aSaved = (a["isSaved"] as? Bool) ?? false
+            let bSaved = (b["isSaved"] as? Bool) ?? false
+            if aSaved != bSaved { return aSaved }
+            let aMidi = (a["isMidiAdvertised"] as? Bool) ?? false
+            let bMidi = (b["isMidiAdvertised"] as? Bool) ?? false
+            if aMidi != bMidi { return aMidi }
+            let aPiano = (a["looksLikePiano"] as? Bool) ?? false
+            let bPiano = (b["looksLikePiano"] as? Bool) ?? false
+            if aPiano != bPiano { return aPiano }
+            return (a["name"] as? String ?? "") < (b["name"] as? String ?? "")
+        }
     }
 
     private func attemptAutoReconnectBle(_ cm: CBCentralManager) {
         guard !hasOnlineCoreMidiSource() else { return }
         guard activeBlePeripheral == nil || activeBlePeripheral?.state != .connected else { return }
+        let forgotten = loadForgottenIds()
+        hydrateSavedPeripherals(cm)
         refreshRetrievedConnectedPeripherals(cm)
 
         var target: CBPeripheral?
         if let savedId = UserDefaults.standard.string(forKey: Self.lastBlePeripheralKey),
+           !forgotten.contains(savedId),
            let uuid = UUID(uuidString: savedId) {
             target = discoveredPeripherals[uuid] ?? cm.retrievePeripherals(withIdentifiers: [uuid]).first
         }
-        if target == nil, let firstOsConnectedId = alreadyConnectedIds.first {
+        if target == nil, let firstOsConnectedId = alreadyConnectedIds.first(where: { !forgotten.contains($0.uuidString) }) {
             target = discoveredPeripherals[firstOsConnectedId]
         }
 
@@ -518,7 +769,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         activeBleChar = nil
         rxBlePacketCount = 0
         peripheral.delegate = self
-        emitLog("Auto-reconnecting to BLE MIDI piano '\(peripheral.name ?? "Piano")'...")
+        emitLog("Auto-reconnecting to BLE MIDI piano '\(peripheralDisplayName(peripheral))'...")
         cm.connect(peripheral, options: nil)
     }
 
@@ -526,10 +777,13 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         let stateStr = describeCentralState(central.state)
         emitLog("CBCentralManager state -> \(stateStr)")
         if central.state == .poweredOn {
+            hydrateSavedPeripherals(central)
             refreshRetrievedConnectedPeripherals(central)
             if pendingScanAfterPowerOn {
                 pendingScanAfterPowerOn = false
-                startBleScan(central)
+                let broad = pendingBroadScan
+                pendingBroadScan = false
+                startBleScan(central, broad: broad)
             } else if pendingAutoConnect {
                 pendingAutoConnect = false
                 attemptAutoReconnectBle(central)
@@ -546,19 +800,38 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
+        let advServiceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? [])
+            + (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? [])
+            + (advertisementData[CBAdvertisementDataSolicitedServiceUUIDsKey] as? [CBUUID] ?? [])
+        let hasMidiService = advServiceUUIDs.contains(Self.bleMidiServiceUUID)
+        let advName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let pName = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bestName = (pName?.isEmpty == false ? pName : nil) ?? (advName?.isEmpty == false ? advName : nil)
+
+        if hasMidiService {
+            midiAdvertisedIds.insert(peripheral.identifier)
+        } else if broadScanActive {
+            // In broad sweep mode, skip unnamed or non-connectable BLE beacons (AirTags, trackers, etc.)
+            let isConnectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
+            guard isConnectable, bestName != nil else { return }
+        }
+
         let isNew = discoveredPeripherals[peripheral.identifier] == nil
         discoveredPeripherals[peripheral.identifier] = peripheral
+        if let advName = advName, !advName.isEmpty {
+            peripheralAdvNames[peripheral.identifier] = advName
+        }
         peripheralRssi[peripheral.identifier] = RSSI.intValue
         if isNew {
-            let advName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-            emitLog("Discovered BLE MIDI: '\(peripheral.name ?? advName ?? "Unnamed")' RSSI=\(RSSI.intValue)")
+            let tag = hasMidiService ? "BLE-MIDI" : "BLE"
+            emitLog("Discovered \(tag): '\(bestName ?? "Unnamed")' RSSI=\(RSSI.intValue)")
         }
         notifyBleDevicesChanged()
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.lastBlePeripheralKey)
-        emitLog("BLE didConnect '\(peripheral.name ?? "Unnamed")' — discovering services...")
+        emitLog("BLE didConnect '\(peripheralDisplayName(peripheral))' — discovering MIDI service...")
         notifyBleDevicesChanged()
         peripheral.discoverServices([Self.bleMidiServiceUUID])
     }
@@ -588,9 +861,19 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         emitLog("BLE services (\(services.count)): [\(uuids)]")
 
         guard let midiService = services.first(where: { $0.uuid == Self.bleMidiServiceUUID }) else {
-            emitLog("BLE MIDI service 03B80E5A-... not found on peripheral!")
+            emitLog("'\(peripheralDisplayName(peripheral))' does not expose BLE-MIDI service — disconnecting")
+            centralManager?.cancelPeripheralConnection(peripheral)
+            if activeBlePeripheral?.identifier == peripheral.identifier {
+                activeBlePeripheral = nil
+                activeBleChar = nil
+            }
+            notifyBleDevicesChanged()
+            notifyDevicesChanged()
             return
         }
+        // Confirmed real BLE-MIDI piano — remember it for quick reconnect & Forget management
+        midiAdvertisedIds.insert(peripheral.identifier)
+        savePiano(id: peripheral.identifier.uuidString, name: peripheralDisplayName(peripheral))
         peripheral.discoverCharacteristics([Self.bleMidiCharUUID], for: midiService)
     }
 

@@ -22,6 +22,9 @@ export interface BleMidiPeripheralInfo {
   rssi: number;
   state: string;
   alreadyConnected: boolean;
+  isSaved?: boolean;
+  isMidiAdvertised?: boolean;
+  looksLikePiano?: boolean;
 }
 
 export interface BleDevicesEvent {
@@ -57,8 +60,12 @@ export interface CoreMidiPlugin {
   openBluetoothMidiPicker(): Promise<void>;
   setKeepAwake(options: { enabled: boolean }): Promise<void>;
   refreshDiagnostics(): Promise<CoreMidiDiagnostics>;
-  scanBleMidi(): Promise<{ bluetoothState: string; peripherals: BleMidiPeripheralInfo[] }>;
+  scanBleMidi(options?: {
+    broad?: boolean;
+  }): Promise<{ bluetoothState: string; peripherals: BleMidiPeripheralInfo[] }>;
   connectBlePeripheral(options: { id: string }): Promise<void>;
+  disconnectBlePeripheral(options?: { id?: string }): Promise<{ peripherals: BleMidiPeripheralInfo[] }>;
+  forgetBlePeripheral(options: { id: string }): Promise<{ peripherals: BleMidiPeripheralInfo[] }>;
   clearLogs(): Promise<void>;
   addListener(
     eventName: 'midiPacket',
