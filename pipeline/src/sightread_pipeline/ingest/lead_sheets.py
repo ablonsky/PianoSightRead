@@ -142,9 +142,9 @@ def _extract_lead_sheet_record(
     era: str,
     source: str,
     source_license: str = "Public Domain",
-    max_measures: int = 16,
+    max_measures: int | None = None,
 ) -> LeadSheetRecord | None:
-    """Clean a single-staff score with ChordSymbols into a self-contained LeadSheetRecord."""
+    """Clean a single-staff score with ChordSymbols into a self-contained full-piece LeadSheetRecord."""
     parts = list(raw_score.parts)
     if not parts:
         return None
@@ -162,7 +162,7 @@ def _extract_lead_sheet_record(
         if 0 < m0_ql < bar_ql_default * 0.75:
             start_idx = 1
 
-    end_idx = min(len(src_measures), start_idx + max_measures)
+    end_idx = len(src_measures) if max_measures is None else min(len(src_measures), start_idx + max_measures)
     sliced_measures = src_measures[start_idx:end_idx]
     if len(sliced_measures) < 4:
         return None
@@ -390,7 +390,7 @@ def collect_bundled_lead_sheets(limit_nottingham: int = 8) -> list[LeadSheetReco
                     composer=composer,
                     era=era,
                     source=source,
-                    max_measures=16,
+                    max_measures=None,
                 )
                 if rec is not None:
                     records.append(rec)
@@ -413,7 +413,7 @@ def collect_bundled_lead_sheets(limit_nottingham: int = 8) -> list[LeadSheetReco
                     composer="Traditional Folk Tune",
                     era="Folk / Reel",
                     source="Nottingham Music Database (music21)",
-                    max_measures=16,
+                    max_measures=None,
                 )
                 if rec is not None:
                     records.append(rec)
@@ -491,7 +491,7 @@ def collect_nottingham_lead_sheets(
                     composer=spec.composer,
                     era=spec.era,
                     source=spec.source,
-                    max_measures=16,
+                    max_measures=None,
                 )
                 if rec is not None:
                     seen_titles.add(clean_title.lower())

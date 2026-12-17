@@ -218,8 +218,9 @@ def test_bundled_lead_sheets_extract_chords_and_harmony_mxl() -> None:
     sheets = collect_bundled_lead_sheets(limit_nottingham=3)
     assert len(sheets) >= 3
     first = sheets[0]
-    assert len(first.chord_events) >= 3
-    assert len(first.melody_events) >= 8
+    assert first.measure_count > 16, "Lead sheets should be full pieces, not 16-bar excerpts"
+    assert len(first.chord_events) >= 8
+    assert len(first.melody_events) >= 20
     assert first.mxl_blob[:2] == b"PK"
     with zipfile.ZipFile(BytesIO(first.mxl_blob)) as zf:
         xml_files = [
@@ -335,3 +336,49 @@ def test_slicer_repairs_dangling_internal_ties() -> None:
     assert len(excerpts) == 1
     rh_notes = list(excerpts[0].score.parts[0].recurse().notes)
     assert all(n.tie is None for n in rh_notes)
+
+
+def test_slicer_trims_trailing_eighth_pickup_on_mid_work_slice_but_keeps_true_ending() -> None:
+    # Build a 24-bar 3/4 piece where EVERY phrase boundary (bar 8, 12, 16) ends with a half note + two 8th pickups
+    sc = stream.Score()
+    rh = stream.Part(id="RH")
+    lh = stream.Part(id="LH")
+    for idx in range(1, 25):
+        m_r = stream.Measure(number=idx)
+        m_l = stream.Measure(number=idx)
+        if idx == 1:
+            m_r.insert(0, clef.TrebleClef())
+            m_r.insert(0, meter.TimeSignature("3/4"))
+            m_l.insert(0, clef.BassClef())
+            m_l.insert(0, meter.TimeSignature("3/4"))
+        if idx < 24:
+            # Half note cadence + two 8th-note pickups on beat 3
+            m_r.append(note.Note("G4", quarterLength=2.0))
+            m_r.append(note.Note("A4", quarterLength=0.5))
+            m_r.append(note.Note("B4", quarterLength=0.5))
+            m_l.append(note.Note("C3", quarterLength=2.0))
+            m_l.append(note.Note("G3", quarterLength=1.0))
+        else:
+            # Final bar of the piece has an intentional final beat
+            m_r.append(note.Note("C5", quarterLength=2.0))
+            m_r.append(note.Note("E5", quarterLength=1.0))
+            m_l.append(note.Note("C3", quarterLength=3.0))
+        rh.append(m_r)
+        lh.append(m_l)
+    sc.insert(0, rh)
+    sc.insert(0, lh)
+
+    excerpts = slice_score_into_excerpts(sc, window_measures=8, max_full_work_measures=16)
+    assert len(excerpts) >= 2
+
+    # First slice (mid-work) should have its trailing beat-3 pickup trimmed into a quarter rest
+    first_last_rh = list(excerpts[0].score.parts[0].getElementsByClass(stream.Measure))[-1]
+    first_last_lh = list(excerpts[0].score.parts[1].getElementsByClass(stream.Measure))[-1]
+    assert [float(n.offset) for n in first_last_rh.notes] == [0.0]
+    assert [float(n.offset) for n in first_last_lh.notes] == [0.0]
+    assert float(first_last_rh.duration.quarterLength) == 3.0
+    assert float(first_last_lh.duration.quarterLength) == 3.0
+
+    # Last slice (true end of piece) must NOT be trimmed
+    last_last_rh = list(excerpts[-1].score.parts[0].getElementsByClass(stream.Measure))[-1]
+    assert [float(n.offset) for n in last_last_rh.notes] == [0.0, 2.0]

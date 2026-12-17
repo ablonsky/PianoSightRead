@@ -181,6 +181,14 @@ def _build_slice(
         out_rh.append(m_rh)
         out_lh.append(m_lh)
 
+    out_rh_measures = list(out_rh.getElementsByClass(stream.Measure))
+    out_lh_measures = list(out_lh.getElementsByClass(stream.Measure))
+    has_following_measures = end_idx < (min(len(rh_measures), len(lh_measures)) - 1)
+    if has_following_measures and out_rh_measures and out_lh_measures:
+        cutoff = _detect_trailing_pickup_cutoff(out_rh_measures[-1])
+        if cutoff is not None:
+            _trim_trailing_pickup_in_final_bar(out_rh_measures[-1], out_lh_measures[-1], cutoff)
+
     excerpt = stream.Score()
     excerpt.insert(0, out_rh)
     excerpt.insert(0, out_lh)
@@ -211,8 +219,12 @@ def _measure_has_outgoing_tie(m: stream.Measure) -> bool:
     return False
 
 
-def _measure_has_trailing_pickup(m: stream.Measure) -> bool:
-    """Detect a phrase-ending cadence followed by 1-3 short anacrusis/pickup notes into the next bar."""
+def _detect_trailing_pickup_cutoff(m: stream.Measure) -> float | None:
+    """Detect a phrase-ending cadence followed by trailing anacrusis/pickup notes into the next bar.
+
+    Returns the quarter-length offset within `m` where the trailing pickup begins (so the slicer
+    can cut off a beat early and replace the pickup with rests), or None if no trailing pickup.
+    """
     bar_ql = max(float(m.barDuration.quarterLength), float(m.duration.quarterLength), 1.0)
     items = [
         el
@@ -226,28 +238,124 @@ def _measure_has_trailing_pickup(m: stream.Measure) -> bool:
             if not el.duration.isGrace and float(el.duration.quarterLength) > 0.0
         ]
     if len(items) < 2:
-        return False
+        return None
 
-    # Collect short notes right up against the right barline (total <= 38% of bar)
+    # Allow up to 1 beat of trailing pickup (e.g. beat 3 in 3/4, beat 4 in 4/4, final 8th(s) in 2/4 or 6/8)
+    pickup_max_ql = min(1.0, bar_ql * 0.50)
+
+    # Ensure the measure ends near the right barline (not already ending in a rest)
+    if items[-1].isRest:
+        return None
+    last_end = float(items[-1].offset) + float(items[-1].duration.quarterLength)
+    if last_end < bar_ql - 0.55:
+        return None
+
+    # Collect contiguous short tail notes right up against the end of the bar (up to pickup_max_ql)
     pickup_notes: list[object] = []
-    pickup_ql = 0.0
     idx = len(items) - 1
     while idx >= 0 and not items[idx].isRest:
-        ql = float(items[idx].duration.quarterLength)
-        if ql <= bar_ql * 0.30 and pickup_ql + ql <= bar_ql * 0.38 and len(pickup_notes) < 3:
-            pickup_notes.append(items[idx])
-            pickup_ql += ql
+        el = items[idx]
+        ql = float(el.duration.quarterLength)
+        tail_span = bar_ql - float(el.offset)
+        if ql <= pickup_max_ql + 1e-4 and tail_span <= pickup_max_ql + 1e-4 and len(pickup_notes) < 3:
+            pickup_notes.append(el)
             idx -= 1
         else:
             break
 
     if not pickup_notes or idx < 0:
-        return False
+        return None
 
-    # Look at what immediately precedes those short tail notes: a rest or a long held cadence note
+    # Must still have at least one earlier sounded note before the pickup so the cadence survives
+    if not any(not it.isRest for it in items[: idx + 1]):
+        return None
+
     prev = items[idx]
     prev_ql = float(prev.duration.quarterLength)
-    return bool(prev.isRest or prev_ql >= bar_ql * 0.45)
+    max_tail_ql = max(float(n.duration.quarterLength) for n in pickup_notes)
+    tail_start = float(pickup_notes[-1].offset)
+    if tail_start <= 0.0:
+        return None
+
+    is_cadence_before_pickup = bool(
+        prev.isRest
+        or prev_ql >= bar_ql * 0.45
+        or (prev_ql >= 1.0 and prev_ql >= max_tail_ql * 2.0 - 1e-4)
+    )
+    return tail_start if is_cadence_before_pickup else None
+
+
+def _replace_trailing_notes_with_rests(container: stream.Stream, cutoff_offset: float) -> None:
+    """Replace notes starting at or after `cutoff_offset` with clean rests preserving bar duration."""
+    to_replace: list[tuple[float, float, object]] = []
+    for el in list(container.notes):
+        if el.duration.isGrace or float(el.duration.quarterLength) <= 0.0:
+            continue
+        if float(el.offset) >= cutoff_offset - 1e-4:
+            to_replace.append((float(el.offset), float(el.duration.quarterLength), el))
+
+    if not to_replace:
+        return
+
+    for _, _, el in to_replace:
+        container.remove(el)
+
+    # Also coalesce any existing rests starting at or after cutoff_offset into clean rest durations
+    trailing_rests: list[tuple[float, float, object]] = [
+        (float(r.offset), float(r.duration.quarterLength), r)
+        for r in list(container.getElementsByClass(note.Rest))
+        if float(r.offset) >= cutoff_offset - 1e-4
+    ]
+    for _, _, r in trailing_rests:
+        container.remove(r)
+
+    spans = sorted(
+        [(off, dur) for off, dur, _ in to_replace] + [(off, dur) for off, dur, _ in trailing_rests],
+        key=lambda x: x[0],
+    )
+    merged: list[tuple[float, float]] = []
+    clean_rest_durs = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0}
+    for off, dur in spans:
+        if merged:
+            prev_off, prev_dur = merged[-1]
+            combined = round(prev_dur + dur, 4)
+            if abs((prev_off + prev_dur) - off) <= 1e-3 and combined in clean_rest_durs:
+                merged[-1] = (prev_off, combined)
+                continue
+        merged.append((off, dur))
+
+    for off, dur in merged:
+        container.insert(off, note.Rest(quarterLength=dur))
+
+
+def _trim_trailing_pickup_in_final_bar(
+    m_rh: stream.Measure,
+    m_lh: stream.Measure,
+    cutoff_offset: float,
+) -> None:
+    """Cut off a trailing pickup beat at the end of a mid-work slice, replacing it with rests."""
+    # Ensure at least one sounded note remains before cutoff_offset across RH+LH
+    remaining_notes = sum(
+        1
+        for m in (m_rh, m_lh)
+        for el in m.recurse().notes
+        if not el.duration.isGrace and float(el.offset) < cutoff_offset - 1e-4
+    )
+    if remaining_notes == 0:
+        return
+
+    for m in (m_rh, m_lh):
+        voices = list(m.voices)
+        if voices:
+            for v in voices:
+                _replace_trailing_notes_with_rests(v, cutoff_offset)
+        else:
+            _replace_trailing_notes_with_rests(m, cutoff_offset)
+
+
+def _measure_has_trailing_pickup(m: stream.Measure) -> bool:
+    """Detect a phrase-ending cadence followed by 1-3 short anacrusis/pickup notes into the next bar."""
+    return _detect_trailing_pickup_cutoff(m) is not None
 
 
 def _measure_has_clean_cadence(m: stream.Measure) -> bool:
@@ -350,15 +458,20 @@ def slice_score_into_excerpts(
     if total == 0:
         return []
 
-    # Skip leading incomplete pickup measure if it has very few notes (keeps beat-1 count-in aligned)
+    # Skip leading incomplete pickup measure (keeps beat-1 count-in aligned, even for chordal pickups)
     start_offset = 0
     if total > 4:
         m0_rh = rh_measures[0]
         m0_lh = lh_measures[0]
+        m0_onsets = {
+            round(float(n.offset), 3)
+            for n in (*m0_rh.recurse().notes, *m0_lh.recurse().notes)
+            if not n.duration.isGrace
+        }
         if (
             m0_rh.barDuration.quarterLength > 0
             and m0_rh.duration.quarterLength < m0_rh.barDuration.quarterLength * 0.75
-            and len(list(m0_rh.recurse().notes)) + len(list(m0_lh.recurse().notes)) <= 3
+            and len(m0_onsets) <= 3
         ):
             start_offset = 1
 
