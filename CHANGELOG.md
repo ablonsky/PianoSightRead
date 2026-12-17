@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-17
+
+### Core Engine (Rust / WASM)
+- eliminate one-note live coloring delay for missed, skipped, and wrong-pitch notes (`99c056c`)
+
+### Frontend & Practice UI
+- speed up live SVG coloring, show full lead-sheet bar counts, and add Pair New Piano and Forget UI (`8bdb6fc`)
+- display PDMX CC BY 4.0 and score source credits in Settings (`c649a76`)
+
+### iPad Native / CoreMIDI
+- add broad BLE piano sweep, saved piano persistence, and disconnect/forget support (`97d103d`)
+
+### Music Pipeline (Python)
+- keep full-piece lead sheets and trim trailing pickup beats in sliced excerpts (`13aa481`)
+- tag PDMX license/US-PD flags and add --strict-us-pd to make corpus-pd (`14b4b0e`)
+
+### Documentation
+- add NOTICE.md and README score dataset attributions and App Store hygiene checklist (`5f6fbb9`)
+
 ## [0.8.0] - 2026-12-11
 
 ### Core Engine (Rust / WASM)
