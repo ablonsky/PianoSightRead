@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
+### Frontend & Practice UI
+- add secure in-app MusicXML importer, iPad Imports/ auto-sync, and Broadway Fake Book filter (`551a4a7`)
+
+### iPad Native / CoreMIDI
+- add make push-uploads USB script for pushing personal MusicXML files to iPad Imports/ (`7b99981`)
+
+### Music Pipeline (Python)
+- add curated Christmas/Broadway lead sheets, popular G1-3 pack, and local_custom importer (`4d47ffa`)
+
 ## [0.8.1] - 2026-12-17
 
 ### Core Engine (Rust / WASM)
