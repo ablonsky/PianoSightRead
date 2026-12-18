@@ -11,6 +11,8 @@ pipeline/.venv/
 pipeline/.cache/
 pipeline/output/*.db
 pipeline/data/raw/
+pipeline/local_custom/*
+!pipeline/local_custom/README.md
 __pycache__/
 *.py[cod]
 .pytest_cache/

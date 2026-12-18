@@ -14,9 +14,13 @@ from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_ANCHORS_PATH,
     DEFAULT_CACHE_DIR,
     DEFAULT_MANIFEST_PATH,
+    DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
     DEFAULT_PDMX_PACK_PATH,
+    DEFAULT_PDMX_POPULAR_PACK_PATH,
     build_full_corpus,
 )
+from sightread_pipeline.ingest.pdmx_leadsheets import harvest_pdmx_leadsheets_pack
+from sightread_pipeline.ingest.pdmx_popular import harvest_pdmx_popular_grade1_3_pack
 from sightread_pipeline.ingest.pdmx_scores import harvest_pdmx_grade1_3_pack
 
 
@@ -119,6 +123,32 @@ def main(argv: list[str] | None = None) -> int:
         help="Maximum candidate .mxl files to inspect from mxl.tar.gz",
     )
 
+    pdmx_ls_parser = subparsers.add_parser(
+        "harvest-pdmx-leadsheets",
+        help="Harvest curated Public Domain Christmas/Broadway/Songbook lead sheets zip pack from PDMX",
+    )
+    pdmx_ls_parser.add_argument("--csv", type=Path, required=True, help="Path to PDMX.csv")
+    pdmx_ls_parser.add_argument("--tar", type=Path, required=True, help="Path to PDMX mxl.tar.gz")
+    pdmx_ls_parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
+        help="Destination zip path for curated PDMX lead sheets pack",
+    )
+
+    pdmx_pop_parser = subparsers.add_parser(
+        "harvest-pdmx-popular",
+        help="Harvest curated Public Domain Popular Grade 1-3 two-hand piano zip pack from PDMX",
+    )
+    pdmx_pop_parser.add_argument("--csv", type=Path, required=True, help="Path to PDMX.csv")
+    pdmx_pop_parser.add_argument("--tar", type=Path, required=True, help="Path to PDMX mxl.tar.gz")
+    pdmx_pop_parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_PDMX_POPULAR_PACK_PATH,
+        help="Destination zip path for curated PDMX popular Grade 1-3 pack",
+    )
+
     args = parser.parse_args(argv)
     cmd = args.command or "info"
 
@@ -151,6 +181,24 @@ def main(argv: list[str] | None = None) -> int:
             args.tar,
             args.output,
             max_candidates=args.max_candidates,
+        )
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if cmd == "harvest-pdmx-leadsheets":
+        summary = harvest_pdmx_leadsheets_pack(
+            args.csv,
+            args.tar,
+            args.output,
+        )
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if cmd == "harvest-pdmx-popular":
+        summary = harvest_pdmx_popular_grade1_3_pack(
+            args.csv,
+            args.tar,
+            args.output,
         )
         print(json.dumps(summary, indent=2))
         return 0

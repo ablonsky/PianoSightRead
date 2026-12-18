@@ -77,8 +77,8 @@ Run `make help` to see all available commands. Both hyphen (`test-back`) and und
 | `make dev` | Builds Rust WASM and starts the Vite dev server (`http://localhost:5173`) |
 | `make wasm` | Compiles `engine/` (Rust → WASM + `tsify` types) into `frontend/src/wasm-pkg` |
 | `make corpus-dev` | Generates the starter offline `frontend/public/corpus_dev.db` via Python (`music21`) |
-| `make corpus-full` | Builds the full Grade 1–8 `frontend/public/corpus.db` (PDMX + DaCapo + Rexiano + MuseTrainer + OpenHymnal + Nottingham) |
-| `make corpus-pd` | Builds an **App-Store-safe** `corpus.db` (`--exclude-gpl --strict-us-pd`: omits GPL-3.0 scores, PDMX `license_conflict` files, and post-1930 US copyright works) |
+| `make corpus-full` | Builds the full Grade 1–8 `frontend/public/corpus.db` (PDMX + Popular G1–3 + Fake Book Lead Sheets + DaCapo + Rexiano + MuseTrainer + OpenHymnal + Nottingham + optional gitignored `pipeline/local_custom/`) |
+| `make corpus-pd` | Builds an **App-Store-safe** `corpus.db` (`--exclude-gpl --strict-us-pd`: omits GPL-3.0 scores, PDMX `license_conflict` files, post-1930 US copyright works, and `pipeline/local_custom/`) |
 | `make build` | Builds Rust WASM + production frontend bundle (`frontend/dist/`) |
 | `make test` | Runs **all** checks and tests (backend, WASM build, pipeline, frontend, behavior) |
 | `make test-back` / `make test_back` | Rust `cargo fmt --check`, `cargo clippy -- -D warnings`, and `cargo test` |

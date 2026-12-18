@@ -32,11 +32,16 @@ from sightread_pipeline.ingest.lead_sheets import (
     collect_bundled_lead_sheets,
     collect_nottingham_lead_sheets,
 )
+from sightread_pipeline.ingest.local_custom import (
+    collect_local_custom_lead_sheets,
+    collect_local_custom_works,
+)
 from sightread_pipeline.ingest.manifest_scores import collect_manifest_works
 from sightread_pipeline.ingest.openhymnal import collect_openhymnal_works
+from sightread_pipeline.ingest.pdmx_leadsheets import collect_pdmx_leadsheet_pack
 from sightread_pipeline.ingest.pdmx_scores import collect_pdmx_pack_records
 from sightread_pipeline.ingest.rexiano_scores import collect_rexiano_works
-from sightread_pipeline.models import ExcerptRecord, WorkRecord
+from sightread_pipeline.models import ExcerptRecord, LeadSheetRecord, WorkRecord
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
 
 PIPELINE_ROOT = Path(__file__).resolve().parents[3]
@@ -44,8 +49,11 @@ DEFAULT_MANIFEST_PATH = PIPELINE_ROOT / "config" / "sources.json"
 DEFAULT_DACAPO_PATH = PIPELINE_ROOT / "config" / "dacapo_beginner.json"
 DEFAULT_REXIANO_PATH = PIPELINE_ROOT / "config" / "rexiano_beginner.json"
 DEFAULT_PDMX_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_grade1_3_pack.zip"
+DEFAULT_PDMX_POPULAR_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_popular_grade1_3_pack.zip"
+DEFAULT_PDMX_LEADSHEETS_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_leadsheets_pack.zip"
 DEFAULT_CHRISTMAS_PATH = PIPELINE_ROOT / "config" / "christmas_carols.json"
 DEFAULT_ANCHORS_PATH = PIPELINE_ROOT / "config" / "calibration_anchors.json"
+DEFAULT_LOCAL_CUSTOM_DIR = PIPELINE_ROOT / "local_custom"
 DEFAULT_CACHE_DIR = PIPELINE_ROOT / ".cache" / "scores"
 
 # Moderate 1-hand warmup folk pool so Grades 1-2 stay predominantly two-hand beginner piano
@@ -213,6 +221,12 @@ def _process_deduped_work(
     return work, excerpts, dups_skipped
 
 
+def _normalize_lead_sheet_title_key(title: str) -> str:
+    """Normalize a lead-sheet title (ignoring parentheticals & punctuation) for deduplication."""
+    base = title.split("(", 1)[0].lower()
+    return "".join(ch for ch in base if ch.isalnum())
+
+
 def build_full_corpus(
     output_path: Path,
     *,
@@ -220,8 +234,11 @@ def build_full_corpus(
     dacapo_path: Path = DEFAULT_DACAPO_PATH,
     rexiano_path: Path = DEFAULT_REXIANO_PATH,
     pdmx_pack_path: Path = DEFAULT_PDMX_PACK_PATH,
+    pdmx_popular_pack_path: Path = DEFAULT_PDMX_POPULAR_PACK_PATH,
+    pdmx_leadsheets_pack_path: Path = DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
     christmas_path: Path = DEFAULT_CHRISTMAS_PATH,
     anchors_path: Path = DEFAULT_ANCHORS_PATH,
+    local_custom_dir: Path | None = DEFAULT_LOCAL_CUSTOM_DIR,
     cache_dir: Path = DEFAULT_CACHE_DIR,
     report_path: Path | None = None,
     allow_download: bool = True,
@@ -235,11 +252,11 @@ def build_full_corpus(
     duplicates_skipped = 0
     rejections: list[tuple[str, str]] = []
 
-    # Generous capacity for Grades 1-3 (two-hand beginner, PDMX, Türk, Beyer, Schumann, Greensleeves & Christmas)
+    # Generous capacity for Grades 1-3 (two-hand beginner, PDMX, popular classics, Türk, Beyer, Schumann & Christmas)
     grade_caps: dict[int, int] = {
         1: 500,
         2: 600,
-        3: 500,
+        3: 600,
         4: 130,
         5: 55,
         6: 24,
@@ -332,28 +349,29 @@ def build_full_corpus(
                 works.append(w)
                 excerpts.extend(exs)
 
-    # 1c. Curated Public Domain Grade 1-3 two-hand piano pack harvested from PDMX (parallel offline zip)
-    if pdmx_pack_path.exists():
-        pdmx_records, pdmx_rej = collect_pdmx_pack_records(
-            pdmx_pack_path,
-            strict_us_pd=strict_us_pd,
-        )
-        rejections.extend(pdmx_rej)
-        for work_rec, ex_pairs in pdmx_records:
-            kept_ex: list[ExcerptRecord] = []
-            for ex_rec, contour in ex_pairs:
-                if contour in seen_hashes:
-                    duplicates_skipped += 1
-                    continue
-                cap = grade_caps.get(ex_rec.grade_band)
-                if cap is not None and grade_counts.get(ex_rec.grade_band, 0) >= cap:
-                    continue
-                seen_hashes.add(contour)
-                grade_counts[ex_rec.grade_band] = grade_counts.get(ex_rec.grade_band, 0) + 1
-                kept_ex.append(ex_rec)
-            if kept_ex:
-                works.append(work_rec)
-                excerpts.extend(kept_ex)
+    # 1c. Curated Public Domain Grade 1-3 two-hand piano packs harvested from PDMX (parallel offline zips)
+    for pack_path in (pdmx_pack_path, pdmx_popular_pack_path):
+        if pack_path.exists():
+            pdmx_records, pdmx_rej = collect_pdmx_pack_records(
+                pack_path,
+                strict_us_pd=strict_us_pd,
+            )
+            rejections.extend(pdmx_rej)
+            for work_rec, ex_pairs in pdmx_records:
+                kept_ex: list[ExcerptRecord] = []
+                for ex_rec, contour in ex_pairs:
+                    if contour in seen_hashes:
+                        duplicates_skipped += 1
+                        continue
+                    cap = grade_caps.get(ex_rec.grade_band)
+                    if cap is not None and grade_counts.get(ex_rec.grade_band, 0) >= cap:
+                        continue
+                    seen_hashes.add(contour)
+                    grade_counts[ex_rec.grade_band] = grade_counts.get(ex_rec.grade_band, 0) + 1
+                    kept_ex.append(ex_rec)
+                if kept_ex:
+                    works.append(work_rec)
+                    excerpts.extend(kept_ex)
 
     # 2. Curated public-domain 2-hand piano classics (Greensleeves, Petzold Minuet, Carols, etc.)
     if manifest_path.exists():
@@ -455,14 +473,62 @@ def build_full_corpus(
             works.append(w)
             excerpts.extend(exs)
 
+    # 4b. Optional personal/local custom sight-reading scores (gitignored; omitted in --strict-us-pd)
+    if not strict_us_pd and local_custom_dir is not None and local_custom_dir.exists():
+        custom_works, custom_work_rej = collect_local_custom_works(local_custom_dir)
+        rejections.extend(custom_work_rej)
+        for item in custom_works:
+            w, exs, dups = _process_deduped_work(
+                work_id=item.work_id,
+                source=item.source,
+                source_license=item.source_license,
+                title=item.title,
+                composer=item.composer,
+                era=item.era,
+                grand_staff=item.grand_staff,
+                max_excerpts=item.max_excerpts,
+                max_full_work_measures=16,
+                seen_hashes=seen_hashes,
+                grade_caps=None,
+                grade_counts=None,
+            )
+            duplicates_skipped += dups
+            if w is not None:
+                works.append(w)
+                excerpts.extend(exs)
+
     # 5. Fake Book / Chord Reading lead sheets (separate table — never mixed with Sight-Reading)
-    lead_sheets = collect_bundled_lead_sheets(limit_nottingham=8)
+    raw_lead_sheets: list[LeadSheetRecord] = []
+    if not strict_us_pd and local_custom_dir is not None and local_custom_dir.exists():
+        custom_ls, custom_ls_rej = collect_local_custom_lead_sheets(local_custom_dir)
+        rejections.extend(custom_ls_rej)
+        raw_lead_sheets.extend(custom_ls)
+
+    if pdmx_leadsheets_pack_path.exists():
+        pdmx_ls, pdmx_ls_rej = collect_pdmx_leadsheet_pack(
+            pdmx_leadsheets_pack_path,
+            strict_us_pd=strict_us_pd,
+        )
+        rejections.extend(pdmx_ls_rej)
+        raw_lead_sheets.extend(pdmx_ls)
+
+    raw_lead_sheets.extend(collect_bundled_lead_sheets(limit_nottingham=8))
     nott_sheets, nott_rej = collect_nottingham_lead_sheets(
         cache_dir / "nottingham",
         allow_download=allow_download,
     )
     rejections.extend(nott_rej)
-    lead_sheets.extend(nott_sheets)
+    raw_lead_sheets.extend(nott_sheets)
+
+    lead_sheets: list[LeadSheetRecord] = []
+    seen_ls_titles: set[str] = set()
+    for sheet in raw_lead_sheets:
+        norm_key = _normalize_lead_sheet_title_key(sheet.title)
+        if norm_key and norm_key in seen_ls_titles:
+            continue
+        if norm_key:
+            seen_ls_titles.add(norm_key)
+        lead_sheets.append(sheet)
 
     db_summary = build_corpus_db(output_path, works, excerpts, lead_sheets=lead_sheets)
     calibration = validate_calibration_anchors(excerpts, anchors_path)

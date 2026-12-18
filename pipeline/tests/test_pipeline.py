@@ -22,12 +22,23 @@ from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_CHRISTMAS_PATH,
     DEFAULT_DACAPO_PATH,
     DEFAULT_MANIFEST_PATH,
+    DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
     DEFAULT_PDMX_PACK_PATH,
+    DEFAULT_PDMX_POPULAR_PACK_PATH,
     DEFAULT_REXIANO_PATH,
+    _normalize_lead_sheet_title_key,
 )
 from sightread_pipeline.ingest.lead_sheets import collect_bundled_lead_sheets
+from sightread_pipeline.ingest.local_custom import (
+    collect_local_custom_lead_sheets,
+    collect_local_custom_works,
+)
 from sightread_pipeline.ingest.manifest_scores import load_manifest_specs
 from sightread_pipeline.ingest.openhymnal import load_openhymnal_specs, parse_openhymnal_abc
+from sightread_pipeline.ingest.pdmx_leadsheets import (
+    collect_pdmx_leadsheet_pack,
+    load_pdmx_leadsheet_specs,
+)
 from sightread_pipeline.ingest.pdmx_scores import load_pdmx_pack_specs
 from sightread_pipeline.ingest.rexiano_scores import load_rexiano_specs
 from sightread_pipeline.slicer import excerpt_contour_hash, slice_score_into_excerpts
@@ -382,3 +393,86 @@ def test_slicer_trims_trailing_eighth_pickup_on_mid_work_slice_but_keeps_true_en
     # Last slice (true end of piece) must NOT be trimmed
     last_last_rh = list(excerpts[-1].score.parts[0].getElementsByClass(stream.Measure))[-1]
     assert [float(n.offset) for n in last_last_rh.notes] == [0.0, 2.0]
+
+
+def test_pdmx_leadsheets_pack_loads_christmas_and_broadway() -> None:
+    specs = load_pdmx_leadsheet_specs(DEFAULT_PDMX_LEADSHEETS_PACK_PATH, strict_us_pd=True)
+    assert len(specs) >= 60
+    assert all(s.us_public_domain_safe and not s.license_conflict for s in specs)
+    titles_lower = {s.title.lower() for s in specs}
+    assert any("silent night" in t for t in titles_lower)
+    assert any("jingle bells" in t for t in titles_lower)
+    assert any("first noel" in t for t in titles_lower)
+    assert any("puttin' on the ritz" in t for t in titles_lower)
+    assert any("swanee" in t for t in titles_lower)
+
+    # Verify lead-sheet title deduplication helper merges parenthetical subtitle variants
+    assert _normalize_lead_sheet_title_key("Deck the Halls") == _normalize_lead_sheet_title_key(
+        "Deck the Halls (Nos Galan)"
+    )
+
+    # Spot-check full end-to-end extraction of the pack
+    records, rejections = collect_pdmx_leadsheet_pack(
+        DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
+        strict_us_pd=True,
+    )
+    assert len(records) >= 60
+    assert len(rejections) == 0
+
+
+def test_pdmx_popular_grade1_3_pack_loads_cleanly() -> None:
+    specs = load_pdmx_pack_specs(DEFAULT_PDMX_POPULAR_PACK_PATH, strict_us_pd=True)
+    assert len(specs) >= 20
+    assert all(s.us_public_domain_safe and not s.license_conflict for s in specs)
+
+
+def test_local_custom_ingester_reads_lead_sheets_and_sight_reading(tmp_path: Path) -> None:
+    # 1. Custom lead sheet in Broadway/ subfolder
+    ls_dir = tmp_path / "lead_sheets" / "Broadway"
+    ls_dir.mkdir(parents=True)
+    (ls_dir / "My_Showtune.abc").write_text(
+        """X: 1
+T: Original Embedded Title
+M: 4/4
+L: 1/4
+K: C
+"C" C E G c | "F" A F C A | "G7" B G D B | "C" c2 G2 |
+"C" E G c e | "F" d c A F | "G7" G F D B, | "C" C4 |]
+""",
+        encoding="utf-8",
+    )
+
+    # 2. Custom 2-hand sight-reading score in Christmas/ subfolder
+    sr_dir = tmp_path / "sight_reading" / "Christmas"
+    sr_dir.mkdir(parents=True)
+    raw = corpus.parse("bach/bwv66.6.mxl")
+    raw.write("mxl", fp=sr_dir / "My_Holiday_Piece.mxl")
+
+    # 3. Optional metadata.json override
+    (tmp_path / "metadata.json").write_text(
+        json.dumps(
+            {
+                "Broadway/My_Showtune.abc": {
+                    "title": "My Custom Showtune",
+                    "composer": "Test Composer",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    ls_records, ls_rej = collect_local_custom_lead_sheets(tmp_path)
+    assert ls_rej == []
+    assert len(ls_records) == 1
+    assert ls_records[0].title == "My Custom Showtune"
+    assert ls_records[0].composer == "Test Composer"
+    assert ls_records[0].era == "Broadway"
+    assert ls_records[0].source == "Personal Local Library"
+    assert len(ls_records[0].chord_events) >= 4
+
+    sr_works, sr_rej = collect_local_custom_works(tmp_path)
+    assert sr_rej == []
+    assert len(sr_works) == 1
+    assert sr_works[0].era == "Christmas"
+    assert sr_works[0].source == "Personal Local Library"
+    assert len(list(sr_works[0].grand_staff.parts)) == 2
