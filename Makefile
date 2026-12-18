@@ -1,4 +1,4 @@
-.PHONY: help dev wasm build corpus-dev corpus_dev corpus-full corpus_full corpus-pd deploy deploy-check \
+.PHONY: help dev wasm build corpus-dev corpus_dev corpus-full corpus_full corpus-pd deploy deploy-check push-uploads push_uploads \
 	test test-back test_back test-pipeline test_pipeline test-front test_front test-behavior test_behavior \
 	patch minor-release major-release release release-patch release_patch release-minor release_minor release-major release_major release-dry
 
@@ -28,6 +28,7 @@ help:
 	@echo "  make deploy TAG=v0.1.0    Deploy a specific release tag to your USB-connected iPad"
 	@echo "  make deploy IPA=file.ipa  Deploy a local .ipa file to your USB-connected iPad"
 	@echo "  make deploy-check         Check iPad USB connection, Apple driver, and release status"
+	@echo "  make push-uploads         Push personal MusicXML files from pipeline/local_custom/uploads/ to USB iPad Documents/Imports/"
 	@echo ""
 	@echo "SemVer Releases (updates versions, CHANGELOG.md, commits & tags vX.Y.Z):"
 	@echo "  make patch                Cut a patch release (e.g. 0.1.0 -> 0.1.1)"
@@ -95,6 +96,11 @@ deploy:
 
 deploy-check:
 	$(PYTHON) scripts/deploy_ipad.py --check
+
+push-uploads:
+	$(PYTHON) scripts/push_uploads.py $(if $(DIR),--dir "$(DIR)") $(if $(BUNDLE_ID),--bundle-id "$(BUNDLE_ID)") $(if $(UDID),--udid "$(UDID)")
+
+push_uploads: push-uploads
 
 # --- SemVer Releases ---
 
