@@ -9,6 +9,8 @@ export interface LibraryScreenProps {
   corpusLabel: string;
   connectedPiano: MidiDeviceInfo | null;
   onSelectExcerpt: (excerptId: string) => void;
+  onDeleteUserExcerpt?: (excerptId: string) => void;
+  onOpenImport?: () => void;
   onGoHome: () => void;
   onOpenSettings: () => void;
 }
@@ -42,6 +44,8 @@ export function LibraryScreen({
   corpusLabel,
   connectedPiano,
   onSelectExcerpt,
+  onDeleteUserExcerpt,
+  onOpenImport,
   onGoHome,
   onOpenSettings,
 }: LibraryScreenProps) {
@@ -75,6 +79,11 @@ export function LibraryScreen({
     return excerpts.filter((e) => Boolean(playSummaries[e.excerptId])).length;
   }, [excerpts, playSummaries]);
 
+  const userUploadCount = useMemo(
+    () => excerpts.filter((e) => e.excerptId.startsWith('user_')).length,
+    [excerpts],
+  );
+
   const hasChristmas = useMemo(() => {
     return excerpts.some(
       (e) =>
@@ -100,7 +109,9 @@ export function LibraryScreen({
       }
       if (composerFilter !== 'all' && ex.composer !== composerFilter) return false;
       if (eraFilter !== 'all') {
-        if (eraFilter === '__christmas__') {
+        if (eraFilter === '__uploads__') {
+          if (!ex.excerptId.startsWith('user_')) return false;
+        } else if (eraFilter === '__christmas__') {
           const isXmas =
             (ex.era ?? '').toLowerCase().includes('christmas') ||
             ex.title.toLowerCase().includes('christmas') ||
@@ -192,6 +203,16 @@ export function LibraryScreen({
         </div>
 
         <div className="top-bar-right">
+          {onOpenImport && (
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              data-testid="library-import-btn"
+              onClick={onOpenImport}
+            >
+              + Import MusicXML
+            </button>
+          )}
           <button
             type="button"
             className={`pill pill-button ${connectedPiano ? 'pill-connected' : 'pill-disconnected'}`}
@@ -225,6 +246,18 @@ export function LibraryScreen({
         </div>
 
         <div className="library-chip-row">
+          {userUploadCount > 0 && (
+            <button
+              type="button"
+              className={`filter-chip ${eraFilter === '__uploads__' ? 'chip-active' : ''}`}
+              data-testid="library-chip-uploads"
+              onClick={() =>
+                setEraFilter((v) => (v === '__uploads__' ? 'all' : '__uploads__'))
+              }
+            >
+              My Uploads ({userUploadCount})
+            </button>
+          )}
           <button
             type="button"
             className={`filter-chip ${playedFilter === 'all' && eraFilter === 'all' && gradeFilter === 'all' ? 'chip-active' : ''}`}
@@ -439,6 +472,16 @@ export function LibraryScreen({
                     >
                       Practice →
                     </button>
+                    {ex.excerptId.startsWith('user_') && onDeleteUserExcerpt && (
+                      <button
+                        type="button"
+                        className="btn btn-compact btn-danger-ghost"
+                        data-testid="library-delete-upload-btn"
+                        onClick={() => onDeleteUserExcerpt(ex.excerptId)}
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </li>
               );

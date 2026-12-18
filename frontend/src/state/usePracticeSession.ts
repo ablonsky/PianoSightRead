@@ -51,6 +51,7 @@ import {
 } from '../adapters/midi/nativeMidi';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
 import { WebMidiTransport } from '../adapters/midi/webMidi';
+import { syncImportsFolder, type InboxSyncResult } from '../adapters/musicxml/inboxSync';
 import { isNativeIos, setScreenKeepAwake } from '../adapters/platform';
 import type { NoteGradeColor } from '../renderer/types';
 
@@ -179,7 +180,7 @@ export function usePracticeSession() {
     ): Promise<PreloadedExcerpt | null> => {
       const corpus = corpusRef.current;
       const userRepo = userRepoRef.current;
-      const summaries = allExcerptsRef.current;
+      const summaries = allExcerptsRef.current.filter((s) => !s.excerptId.startsWith('user_'));
       if (!corpus || !userRepo || summaries.length === 0) return null;
 
       const [seenMap, recents] = await Promise.all([
@@ -408,9 +409,14 @@ export function usePracticeSession() {
           throw new Error(`Schema mismatch: DB v${dbSchema} != Engine v${info.corpus_schema_version}`);
         }
 
+        // On iPad, auto-validate and import any MusicXML files placed in Documents/Imports/
+        await syncImportsFolder(userRepo).catch(() => {});
+
         const [
-          summaries,
-          leadSheets,
+          corpusSummaries,
+          corpusLeadSheets,
+          userExcerpts,
+          userLeadSheets,
           userProfile,
           userSkills,
           userSettings,
@@ -421,6 +427,8 @@ export function usePracticeSession() {
         ] = await Promise.all([
           corpus.listExcerpts(),
           corpus.listLeadSheets(),
+          userRepo.listUserExcerpts(),
+          userRepo.listUserLeadSheets(),
           userRepo.getProfile(),
           userRepo.getSkillStats(),
           userRepo.getSettings(),
@@ -431,6 +439,8 @@ export function usePracticeSession() {
         ]);
 
         if (!active) return;
+        const summaries = [...userExcerpts, ...corpusSummaries];
+        const leadSheets = [...userLeadSheets, ...corpusLeadSheets];
         allExcerptsRef.current = summaries;
         setEngineInfo(info);
         setCorpusLabel(loadedLabel);
@@ -749,7 +759,9 @@ export function usePracticeSession() {
       setLastResult(null);
       setPreloadedNext(null);
       setTempoOverrideBpm(null);
-      const detail = await corpus.getExcerpt(excerptId);
+      const detail = excerptId.startsWith('user_')
+        ? await userRepoRef.current?.getUserExcerpt(excerptId)
+        : await corpus.getExcerpt(excerptId);
       if (detail) {
         setActiveExcerpt(detail);
         setSelectionDecision({
@@ -935,9 +947,78 @@ export function usePracticeSession() {
   }, []);
 
   const loadLeadSheetDetail = useCallback(async (leadSheetId: string): Promise<LeadSheetDetail | null> => {
+    if (leadSheetId.startsWith('user_')) {
+      return (await userRepoRef.current?.getUserLeadSheet(leadSheetId)) ?? null;
+    }
     const corpus = corpusRef.current;
     if (!corpus) return null;
     return corpus.getLeadSheet(leadSheetId);
+  }, []);
+
+  const importUserExcerpt = useCallback(async (detail: ExcerptDetail): Promise<void> => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) return;
+    await userRepo.saveUserExcerpt(detail);
+    const { mxlBlob: _blob, scoreEvents: _events, ...summary } = detail;
+    setAllExcerpts((prev) => {
+      const next = [summary, ...prev.filter((item) => item.excerptId !== detail.excerptId)];
+      allExcerptsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const deleteUserExcerpt = useCallback(async (excerptId: string): Promise<void> => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) return;
+    await userRepo.deleteUserExcerpt(excerptId);
+    setAllExcerpts((prev) => {
+      const next = prev.filter((item) => item.excerptId !== excerptId);
+      allExcerptsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const importUserLeadSheet = useCallback(async (detail: LeadSheetDetail): Promise<void> => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) return;
+    await userRepo.saveUserLeadSheet(detail);
+    const { mxlBlob: _blob, melodyEvents: _mel, chordEvents: _ch, ...summary } = detail;
+    setAllLeadSheets((prev) => [
+      summary,
+      ...prev.filter((item) => item.leadSheetId !== detail.leadSheetId),
+    ]);
+  }, []);
+
+  const deleteUserLeadSheet = useCallback(async (leadSheetId: string): Promise<void> => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) return;
+    await userRepo.deleteUserLeadSheet(leadSheetId);
+    setAllLeadSheets((prev) => prev.filter((item) => item.leadSheetId !== leadSheetId));
+  }, []);
+
+  const syncNativeInbox = useCallback(async (): Promise<InboxSyncResult> => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) {
+      return { importedExcerpts: [], importedLeadSheets: [], failed: [] };
+    }
+    const result = await syncImportsFolder(userRepo);
+    if (result.importedExcerpts.length > 0) {
+      const [userExcerpts, corpusSummaries] = await Promise.all([
+        userRepo.listUserExcerpts(),
+        corpusRef.current?.listExcerpts() ?? Promise.resolve([]),
+      ]);
+      const merged = [...userExcerpts, ...corpusSummaries];
+      allExcerptsRef.current = merged;
+      setAllExcerpts(merged);
+    }
+    if (result.importedLeadSheets.length > 0) {
+      const [userLeadSheets, corpusLeadSheets] = await Promise.all([
+        userRepo.listUserLeadSheets(),
+        corpusRef.current?.listLeadSheets() ?? Promise.resolve([]),
+      ]);
+      setAllLeadSheets([...userLeadSheets, ...corpusLeadSheets]);
+    }
+    return result;
   }, []);
 
   const saveLeadSheetResult = useCallback(async (input: SaveLeadSheetAttemptInput): Promise<void> => {
@@ -1058,6 +1139,11 @@ export function usePracticeSession() {
     clearMidiLogs,
     loadLeadSheetDetail,
     saveLeadSheetResult,
+    importUserExcerpt,
+    deleteUserExcerpt,
+    importUserLeadSheet,
+    deleteUserLeadSheet,
+    syncNativeInbox,
     subscribeRawMidi,
     startMetronomeCountIn,
     stopMetronome,

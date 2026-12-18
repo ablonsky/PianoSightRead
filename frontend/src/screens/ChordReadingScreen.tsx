@@ -20,8 +20,12 @@ export interface ChordReadingScreenProps {
   connectedPiano: MidiDeviceInfo | null;
   liveColoring: boolean;
   continuousMetronome: boolean;
+  pendingOpenLeadSheetId?: string | null;
+  onClearPendingLeadSheet?: () => void;
   loadLeadSheetDetail: (id: string) => Promise<LeadSheetDetail | null>;
   saveLeadSheetResult: (input: SaveLeadSheetAttemptInput) => Promise<void>;
+  onDeleteUserLeadSheet?: (id: string) => Promise<void>;
+  onOpenImport?: () => void;
   subscribeRawMidi: (listener: (event: MidiInputEvent) => void) => () => void;
   startMetronomeCountIn: (opts: {
     bpm: number;
@@ -70,8 +74,12 @@ export function ChordReadingScreen({
   connectedPiano,
   liveColoring,
   continuousMetronome,
+  pendingOpenLeadSheetId,
+  onClearPendingLeadSheet,
   loadLeadSheetDetail,
   saveLeadSheetResult,
+  onDeleteUserLeadSheet,
+  onOpenImport,
   subscribeRawMidi,
   startMetronomeCountIn,
   stopMetronome,
@@ -89,7 +97,7 @@ export function ChordReadingScreen({
 
   // Fake Book Library filters
   const [search, setSearch] = useState('');
-  const [eraFilter, setEraFilter] = useState<'all' | 'christmas'>('all');
+  const [eraFilter, setEraFilter] = useState<'all' | 'christmas' | 'broadway' | 'uploads'>('all');
   const [playedFilter, setPlayedFilter] = useState<'all' | 'unplayed' | 'played'>('all');
 
   const sessionRef = useRef<ChordReadingSessionHandle | null>(null);
@@ -133,6 +141,14 @@ export function ChordReadingScreen({
     },
     [loadLeadSheetDetail, stopPlayback],
   );
+
+  // Open newly imported lead sheet automatically if requested
+  useEffect(() => {
+    if (!pendingOpenLeadSheetId) return;
+    void openLeadSheet(pendingOpenLeadSheetId).then(() => {
+      onClearPendingLeadSheet?.();
+    });
+  }, [pendingOpenLeadSheetId, openLeadSheet, onClearPendingLeadSheet]);
 
   // Auto-load the first unseen lead sheet on entry
   useEffect(() => {
@@ -362,6 +378,18 @@ export function ChordReadingScreen({
     await finalizeChordSession();
   }, [finalizeChordSession, stopPlayback]);
 
+  const isBroadwayOrSongbook = useCallback((era: string | null | undefined) => {
+    const lower = (era ?? '').toLowerCase();
+    return (
+      lower.includes('broadway') ||
+      lower.includes('songbook') ||
+      lower.includes('showtune') ||
+      lower.includes('musical') ||
+      lower.includes('vintage') ||
+      lower.includes('ragtime')
+    );
+  }, []);
+
   const filteredSheets = useMemo(() => {
     const q = search.trim().toLowerCase();
     return leadSheets.filter((ls) => {
@@ -372,12 +400,33 @@ export function ChordReadingScreen({
       if (eraFilter === 'christmas' && !(ls.era ?? '').toLowerCase().includes('christmas')) {
         return false;
       }
+      if (eraFilter === 'broadway' && !isBroadwayOrSongbook(ls.era)) {
+        return false;
+      }
+      if (eraFilter === 'uploads' && !ls.leadSheetId.startsWith('user_')) {
+        return false;
+      }
       const isPlayed = Boolean(playSummaries[ls.leadSheetId]);
       if (playedFilter === 'played' && !isPlayed) return false;
       if (playedFilter === 'unplayed' && isPlayed) return false;
       return true;
     });
-  }, [leadSheets, playSummaries, search, eraFilter, playedFilter]);
+  }, [leadSheets, playSummaries, search, eraFilter, playedFilter, isBroadwayOrSongbook]);
+
+  const userUploadCount = useMemo(
+    () => leadSheets.filter((ls) => ls.leadSheetId.startsWith('user_')).length,
+    [leadSheets],
+  );
+
+  const christmasLeadSheetCount = useMemo(
+    () => leadSheets.filter((ls) => (ls.era ?? '').toLowerCase().includes('christmas')).length,
+    [leadSheets],
+  );
+
+  const broadwayLeadSheetCount = useMemo(
+    () => leadSheets.filter((ls) => isBroadwayOrSongbook(ls.era)).length,
+    [leadSheets, isBroadwayOrSongbook],
+  );
 
   const playedLeadSheetCount = useMemo(
     () => leadSheets.filter((ls) => Boolean(playSummaries[ls.leadSheetId])).length,
@@ -417,6 +466,17 @@ export function ChordReadingScreen({
         </div>
 
         <div className="top-bar-right">
+          {onOpenImport && (
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              data-testid="chord-import-btn"
+              disabled={isBusy}
+              onClick={onOpenImport}
+            >
+              + Import MusicXML
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary btn-compact"
@@ -446,7 +506,7 @@ export function ChordReadingScreen({
                 type="search"
                 className="library-search-input"
                 data-testid="chord-library-search"
-                placeholder="Search Fake Book by title, composer, or chord symbol (e.g. G7, Dm, Christmas)..."
+                placeholder="Search Fake Book by title, composer, or chord symbol (e.g. G7, Dm, Broadway, Christmas)..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -469,8 +529,26 @@ export function ChordReadingScreen({
                 data-testid="chord-chip-christmas"
                 onClick={() => setEraFilter((v) => (v === 'christmas' ? 'all' : 'christmas'))}
               >
-                Christmas
+                Christmas ({christmasLeadSheetCount})
               </button>
+              <button
+                type="button"
+                className={`filter-chip ${eraFilter === 'broadway' ? 'chip-active' : ''}`}
+                data-testid="chord-chip-broadway"
+                onClick={() => setEraFilter((v) => (v === 'broadway' ? 'all' : 'broadway'))}
+              >
+                Broadway / Songbook ({broadwayLeadSheetCount})
+              </button>
+              {userUploadCount > 0 && (
+                <button
+                  type="button"
+                  className={`filter-chip ${eraFilter === 'uploads' ? 'chip-active' : ''}`}
+                  data-testid="chord-chip-uploads"
+                  onClick={() => setEraFilter((v) => (v === 'uploads' ? 'all' : 'uploads'))}
+                >
+                  My Uploads ({userUploadCount})
+                </button>
+              )}
               <button
                 type="button"
                 className={`filter-chip ${playedFilter === 'unplayed' ? 'chip-active' : ''}`}
@@ -535,6 +613,16 @@ export function ChordReadingScreen({
                       >
                         Play Chart →
                       </button>
+                      {ls.leadSheetId.startsWith('user_') && onDeleteUserLeadSheet && (
+                        <button
+                          type="button"
+                          className="btn btn-compact btn-danger-ghost"
+                          data-testid="chord-delete-upload-btn"
+                          onClick={() => void onDeleteUserLeadSheet(ls.leadSheetId)}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </li>
                 );

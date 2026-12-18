@@ -3,6 +3,14 @@ import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import type { SessionMode, SessionResult, SkillStat, UserProfile } from '../engine';
 import { isNativePlatform } from '../platform';
+import type {
+  ExcerptDetail,
+  ExcerptSummary,
+  ExpectedChordSpan,
+  ExpectedNote,
+  LeadSheetDetail,
+  LeadSheetSummary,
+} from './types';
 
 const STORAGE_KEY = 'pianosightread_user_db_v1';
 const NATIVE_USER_DB_FILE = 'user.db';
@@ -65,6 +73,47 @@ CREATE TABLE IF NOT EXISTS lead_sheet_attempts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ls_attempts_id ON lead_sheet_attempts(lead_sheet_id);
+
+CREATE TABLE IF NOT EXISTS user_excerpts (
+    excerpt_id TEXT PRIMARY KEY,
+    work_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    composer TEXT NOT NULL,
+    era TEXT,
+    measure_count INTEGER NOT NULL,
+    key_fifths INTEGER NOT NULL,
+    mode TEXT NOT NULL,
+    time_sig_num INTEGER NOT NULL,
+    time_sig_den INTEGER NOT NULL,
+    suggested_bpm INTEGER NOT NULL,
+    note_count INTEGER NOT NULL,
+    difficulty_rating REAL NOT NULL,
+    grade_band INTEGER NOT NULL,
+    skill_tags_json TEXT NOT NULL,
+    mxl_blob BLOB NOT NULL,
+    score_events_json TEXT NOT NULL,
+    created_at_ms REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_lead_sheets (
+    lead_sheet_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    composer TEXT NOT NULL,
+    era TEXT,
+    measure_count INTEGER NOT NULL,
+    key_fifths INTEGER NOT NULL,
+    mode TEXT NOT NULL,
+    time_sig_num INTEGER NOT NULL,
+    time_sig_den INTEGER NOT NULL,
+    suggested_bpm INTEGER NOT NULL,
+    difficulty_rating REAL NOT NULL,
+    grade_band INTEGER NOT NULL,
+    chord_symbols_json TEXT NOT NULL,
+    mxl_blob BLOB NOT NULL,
+    melody_events_json TEXT NOT NULL,
+    chord_events_json TEXT NOT NULL,
+    created_at_ms REAL NOT NULL
+);
 `;
 
 export interface UserSettings {
@@ -147,6 +196,14 @@ export interface UserRepo {
   getLeadSheetPlaySummaries(): Promise<Record<string, LeadSheetPlaySummary>>;
   getRecentAttempts(limit?: number): Promise<AttemptRecord[]>;
   resetCalibration(startingRating?: number): Promise<UserProfile>;
+  listUserExcerpts(): Promise<ExcerptSummary[]>;
+  getUserExcerpt(excerptId: string): Promise<ExcerptDetail | null>;
+  saveUserExcerpt(detail: ExcerptDetail): Promise<void>;
+  deleteUserExcerpt(excerptId: string): Promise<void>;
+  listUserLeadSheets(): Promise<LeadSheetSummary[]>;
+  getUserLeadSheet(leadSheetId: string): Promise<LeadSheetDetail | null>;
+  saveUserLeadSheet(detail: LeadSheetDetail): Promise<void>;
+  deleteUserLeadSheet(leadSheetId: string): Promise<void>;
   close(): void;
 }
 
@@ -515,6 +572,244 @@ class WebSqlUserRepo implements UserRepo {
     );
     this.flush();
     return this.getProfile();
+  }
+
+  async listUserExcerpts(): Promise<ExcerptSummary[]> {
+    const stmt = this.db.prepare(
+      `SELECT excerpt_id, work_id, title, composer, era, measure_count,
+              key_fifths, mode, time_sig_num, time_sig_den, suggested_bpm,
+              note_count, difficulty_rating, grade_band, skill_tags_json
+       FROM user_excerpts
+       ORDER BY created_at_ms DESC`,
+    );
+    const out: ExcerptSummary[] = [];
+    try {
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        const measureCount = Number(row.measure_count);
+        out.push({
+          excerptId: String(row.excerpt_id),
+          workId: String(row.work_id),
+          title: String(row.title),
+          composer: String(row.composer),
+          source: 'My Uploads',
+          sourceLicense: 'Personal File',
+          era: row.era ? String(row.era) : 'My Uploads',
+          measureStart: 1,
+          measureEnd: measureCount,
+          measureCount,
+          isFullWork: true,
+          keyFifths: Number(row.key_fifths),
+          mode: String(row.mode),
+          timeSigNum: Number(row.time_sig_num),
+          timeSigDen: Number(row.time_sig_den),
+          suggestedBpm: Number(row.suggested_bpm),
+          noteCount: Number(row.note_count),
+          difficultyRating: Number(row.difficulty_rating),
+          gradeBand: Number(row.grade_band),
+          skillTags: JSON.parse(String(row.skill_tags_json)) as string[],
+        });
+      }
+    } finally {
+      stmt.free();
+    }
+    return out;
+  }
+
+  async getUserExcerpt(excerptId: string): Promise<ExcerptDetail | null> {
+    const stmt = this.db.prepare(
+      `SELECT excerpt_id, work_id, title, composer, era, measure_count,
+              key_fifths, mode, time_sig_num, time_sig_den, suggested_bpm,
+              note_count, difficulty_rating, grade_band, skill_tags_json,
+              mxl_blob, score_events_json
+       FROM user_excerpts
+       WHERE excerpt_id = ?`,
+    );
+    try {
+      stmt.bind([excerptId]);
+      if (!stmt.step()) return null;
+      const row = stmt.getAsObject();
+      const measureCount = Number(row.measure_count);
+      const blobRaw = row.mxl_blob;
+      const mxlBlob =
+        blobRaw instanceof Uint8Array ? new Uint8Array(blobRaw) : new Uint8Array(0);
+      return {
+        excerptId: String(row.excerpt_id),
+        workId: String(row.work_id),
+        title: String(row.title),
+        composer: String(row.composer),
+        source: 'My Uploads',
+        sourceLicense: 'Personal File',
+        era: row.era ? String(row.era) : 'My Uploads',
+        measureStart: 1,
+        measureEnd: measureCount,
+        measureCount,
+        isFullWork: true,
+        keyFifths: Number(row.key_fifths),
+        mode: String(row.mode),
+        timeSigNum: Number(row.time_sig_num),
+        timeSigDen: Number(row.time_sig_den),
+        suggestedBpm: Number(row.suggested_bpm),
+        noteCount: Number(row.note_count),
+        difficultyRating: Number(row.difficulty_rating),
+        gradeBand: Number(row.grade_band),
+        skillTags: JSON.parse(String(row.skill_tags_json)) as string[],
+        mxlBlob,
+        scoreEvents: JSON.parse(String(row.score_events_json)) as ExpectedNote[],
+      };
+    } finally {
+      stmt.free();
+    }
+  }
+
+  async saveUserExcerpt(detail: ExcerptDetail): Promise<void> {
+    this.db.run(
+      `INSERT OR REPLACE INTO user_excerpts (
+        excerpt_id, work_id, title, composer, era, measure_count,
+        key_fifths, mode, time_sig_num, time_sig_den, suggested_bpm,
+        note_count, difficulty_rating, grade_band, skill_tags_json,
+        mxl_blob, score_events_json, created_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        detail.excerptId,
+        detail.workId,
+        detail.title,
+        detail.composer,
+        detail.era ?? 'My Uploads',
+        detail.measureCount,
+        detail.keyFifths,
+        detail.mode,
+        detail.timeSigNum,
+        detail.timeSigDen,
+        detail.suggestedBpm,
+        detail.noteCount,
+        detail.difficultyRating,
+        detail.gradeBand,
+        JSON.stringify(detail.skillTags),
+        detail.mxlBlob,
+        JSON.stringify(detail.scoreEvents),
+        Date.now(),
+      ],
+    );
+    this.flush();
+  }
+
+  async deleteUserExcerpt(excerptId: string): Promise<void> {
+    this.db.run('DELETE FROM user_excerpts WHERE excerpt_id = ?', [excerptId]);
+    this.flush();
+  }
+
+  async listUserLeadSheets(): Promise<LeadSheetSummary[]> {
+    const stmt = this.db.prepare(
+      `SELECT lead_sheet_id, title, composer, era, measure_count,
+              key_fifths, mode, time_sig_num, time_sig_den, suggested_bpm,
+              difficulty_rating, grade_band, chord_symbols_json
+       FROM user_lead_sheets
+       ORDER BY created_at_ms DESC`,
+    );
+    const out: LeadSheetSummary[] = [];
+    try {
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        out.push({
+          leadSheetId: String(row.lead_sheet_id),
+          title: String(row.title),
+          composer: String(row.composer),
+          era: row.era ? String(row.era) : 'My Uploads',
+          source: 'My Uploads',
+          sourceLicense: 'Personal File',
+          measureCount: Number(row.measure_count),
+          keyFifths: Number(row.key_fifths),
+          mode: String(row.mode),
+          timeSigNum: Number(row.time_sig_num),
+          timeSigDen: Number(row.time_sig_den),
+          suggestedBpm: Number(row.suggested_bpm),
+          difficultyRating: Number(row.difficulty_rating),
+          gradeBand: Number(row.grade_band),
+          chordSymbols: JSON.parse(String(row.chord_symbols_json)) as string[],
+        });
+      }
+    } finally {
+      stmt.free();
+    }
+    return out;
+  }
+
+  async getUserLeadSheet(leadSheetId: string): Promise<LeadSheetDetail | null> {
+    const stmt = this.db.prepare(
+      `SELECT lead_sheet_id, title, composer, era, measure_count,
+              key_fifths, mode, time_sig_num, time_sig_den, suggested_bpm,
+              difficulty_rating, grade_band, chord_symbols_json,
+              mxl_blob, melody_events_json, chord_events_json
+       FROM user_lead_sheets
+       WHERE lead_sheet_id = ?`,
+    );
+    try {
+      stmt.bind([leadSheetId]);
+      if (!stmt.step()) return null;
+      const row = stmt.getAsObject();
+      const blobRaw = row.mxl_blob;
+      const mxlBlob =
+        blobRaw instanceof Uint8Array ? new Uint8Array(blobRaw) : new Uint8Array(0);
+      return {
+        leadSheetId: String(row.lead_sheet_id),
+        title: String(row.title),
+        composer: String(row.composer),
+        era: row.era ? String(row.era) : 'My Uploads',
+        source: 'My Uploads',
+        sourceLicense: 'Personal File',
+        measureCount: Number(row.measure_count),
+        keyFifths: Number(row.key_fifths),
+        mode: String(row.mode),
+        timeSigNum: Number(row.time_sig_num),
+        timeSigDen: Number(row.time_sig_den),
+        suggestedBpm: Number(row.suggested_bpm),
+        difficultyRating: Number(row.difficulty_rating),
+        gradeBand: Number(row.grade_band),
+        chordSymbols: JSON.parse(String(row.chord_symbols_json)) as string[],
+        mxlBlob,
+        melodyEvents: JSON.parse(String(row.melody_events_json)) as ExpectedNote[],
+        chordEvents: JSON.parse(String(row.chord_events_json)) as ExpectedChordSpan[],
+      };
+    } finally {
+      stmt.free();
+    }
+  }
+
+  async saveUserLeadSheet(detail: LeadSheetDetail): Promise<void> {
+    this.db.run(
+      `INSERT OR REPLACE INTO user_lead_sheets (
+        lead_sheet_id, title, composer, era, measure_count,
+        key_fifths, mode, time_sig_num, time_sig_den, suggested_bpm,
+        difficulty_rating, grade_band, chord_symbols_json,
+        mxl_blob, melody_events_json, chord_events_json, created_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        detail.leadSheetId,
+        detail.title,
+        detail.composer,
+        detail.era ?? 'My Uploads',
+        detail.measureCount,
+        detail.keyFifths,
+        detail.mode,
+        detail.timeSigNum,
+        detail.timeSigDen,
+        detail.suggestedBpm,
+        detail.difficultyRating,
+        detail.gradeBand,
+        JSON.stringify(detail.chordSymbols),
+        detail.mxlBlob,
+        JSON.stringify(detail.melodyEvents),
+        JSON.stringify(detail.chordEvents),
+        Date.now(),
+      ],
+    );
+    this.flush();
+  }
+
+  async deleteUserLeadSheet(leadSheetId: string): Promise<void> {
+    this.db.run('DELETE FROM user_lead_sheets WHERE lead_sheet_id = ?', [leadSheetId]);
+    this.flush();
   }
 
   close(): void {

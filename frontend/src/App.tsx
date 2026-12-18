@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { getMetronomePulse } from './adapters/audio/meter';
 import { DevMidiSimulator } from './components/DevMidiSimulator';
+import { ImportScoreModal } from './components/ImportScoreModal';
 import { ReviewDrawer } from './components/ReviewDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { SheetMusicView } from './components/SheetMusicView';
@@ -59,6 +60,10 @@ export function App() {
   const [mappedNoteIds, setMappedNoteIds] = useState<string[]>([]);
   const [showStats, setShowStats] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [importModalMode, setImportModalMode] = useState<'sight_reading' | 'lead_sheet' | null>(
+    null,
+  );
+  const [pendingOpenLeadSheetId, setPendingOpenLeadSheetId] = useState<string | null>(null);
 
   const handleRendered = useCallback((ids: string[]) => {
     setMappedNoteIds(ids);
@@ -157,6 +162,8 @@ export function App() {
           corpusLabel={ps.corpusLabel}
           connectedPiano={connectedPiano}
           onSelectExcerpt={handleSelectFromLibrary}
+          onDeleteUserExcerpt={(id) => void ps.deleteUserExcerpt(id)}
+          onOpenImport={() => setImportModalMode('sight_reading')}
           onGoHome={handleGoHome}
           onOpenSettings={() => setShowSettings(true)}
         />
@@ -167,8 +174,12 @@ export function App() {
           connectedPiano={connectedPiano}
           liveColoring={ps.settings.liveColoring}
           continuousMetronome={ps.settings.continuousMetronome}
+          pendingOpenLeadSheetId={pendingOpenLeadSheetId}
+          onClearPendingLeadSheet={() => setPendingOpenLeadSheetId(null)}
           loadLeadSheetDetail={ps.loadLeadSheetDetail}
           saveLeadSheetResult={ps.saveLeadSheetResult}
+          onDeleteUserLeadSheet={ps.deleteUserLeadSheet}
+          onOpenImport={() => setImportModalMode('lead_sheet')}
           subscribeRawMidi={ps.subscribeRawMidi}
           startMetronomeCountIn={ps.startMetronomeCountIn}
           stopMetronome={ps.stopMetronome}
@@ -533,6 +544,27 @@ export function App() {
           onClearLogs={ps.clearMidiLogs}
           onResetCalibration={(r) => void ps.resetCalibration(r)}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {importModalMode && (
+        <ImportScoreModal
+          defaultMode={importModalMode}
+          onImportExcerpt={async (detail, openImmediately = true) => {
+            await ps.importUserExcerpt(detail);
+            if (openImmediately) {
+              handleSelectFromLibrary(detail.excerptId);
+            }
+          }}
+          onImportLeadSheet={async (detail, openImmediately = true) => {
+            await ps.importUserLeadSheet(detail);
+            if (openImmediately) {
+              setPendingOpenLeadSheetId(detail.leadSheetId);
+              setScreen('chord_reading');
+            }
+          }}
+          onSyncNativeInbox={ps.syncNativeInbox}
+          onClose={() => setImportModalMode(null)}
         />
       )}
     </>

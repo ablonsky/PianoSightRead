@@ -141,11 +141,25 @@ export class OsmdSheetRenderer implements SheetRenderer {
     this.activeTranspose = transposeSemitones;
 
     const copy = new Uint8Array(mxlBlob);
-    const blob = new Blob([copy.buffer], {
-      type: 'application/vnd.recordare.musicxml',
-    });
+    const isZipMxl =
+      copy.byteLength >= 4 &&
+      copy[0] === 0x50 &&
+      copy[1] === 0x4b &&
+      copy[2] === 0x03 &&
+      copy[3] === 0x04;
 
-    await this.osmd.load(blob);
+    if (isZipMxl) {
+      const blob = new Blob([copy.buffer], {
+        type: 'application/vnd.recordare.musicxml',
+      });
+      await this.osmd.load(blob);
+    } else {
+      const xmlText = new TextDecoder('utf-8').decode(copy).replace(/^\uFEFF/, '').trim();
+      if (!xmlText.startsWith('<')) {
+        throw new Error('Invalid MusicXML payload (expected XML document or .mxl archive).');
+      }
+      await this.osmd.load(xmlText);
+    }
     this.osmd.EngravingRules.FixedMeasureWidth = true;
     this.osmd.EngravingRules.StretchLastSystemLine = true;
     this.osmd.EngravingRules.RenderXMeasuresPerLineAkaSystem =
