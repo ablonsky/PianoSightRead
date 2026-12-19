@@ -35,6 +35,12 @@ export interface MidiLogEvent {
   line: string;
 }
 
+export interface BleStatusEvent {
+  level: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+  peripheralId?: string;
+}
+
 export interface CoreMidiDiagnostics {
   bluetoothState: string;
   activateDriverStatus: number;
@@ -66,6 +72,11 @@ export interface CoreMidiPlugin {
   connectBlePeripheral(options: { id: string }): Promise<void>;
   disconnectBlePeripheral(options?: { id?: string }): Promise<{ peripherals: BleMidiPeripheralInfo[] }>;
   forgetBlePeripheral(options: { id: string }): Promise<{ peripherals: BleMidiPeripheralInfo[] }>;
+  resetBluetoothMidi(): Promise<{
+    bluetoothState: string;
+    devices: CoreMidiDevice[];
+    peripherals: BleMidiPeripheralInfo[];
+  }>;
   clearLogs(): Promise<void>;
   addListener(
     eventName: 'midiPacket',
@@ -86,6 +97,10 @@ export interface CoreMidiPlugin {
   addListener(
     eventName: 'midiLog',
     listenerFunc: (event: MidiLogEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'bleStatus',
+    listenerFunc: (event: BleStatusEvent) => void,
   ): Promise<PluginListenerHandle>;
   removeAllListeners(): Promise<void>;
 }

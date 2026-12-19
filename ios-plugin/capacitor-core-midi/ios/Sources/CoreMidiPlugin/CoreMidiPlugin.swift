@@ -20,6 +20,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         CAPPluginMethod(name: "connectBlePeripheral", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disconnectBlePeripheral", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "forgetBlePeripheral", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resetBluetoothMidi", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearLogs", returnType: CAPPluginReturnPromise)
     ]
 
@@ -58,6 +59,7 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     private var broadScanActive = false
     private var pendingAutoConnect = false
     private var scanStopWorkItem: DispatchWorkItem?
+    private var connectTimeoutWorkItem: DispatchWorkItem?
     private var rxBlePacketCount = 0
 
     // Rolling diagnostic log
@@ -263,12 +265,16 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
 
         let displayName = peripheralDisplayName(peripheral)
         emitLog("BLE connecting to '\(displayName)' (\(uuid.uuidString))...")
+        emitBleStatus(level: "info", message: "Connecting to \(displayName)…", peripheralId: uuid.uuidString)
+        scheduleConnectTimeout(for: peripheral, seconds: 10.0)
         cm.connect(peripheral, options: nil)
         notifyBleDevicesChanged()
         call.resolve()
     }
 
     @objc func disconnectBlePeripheral(_ call: CAPPluginCall) {
+        connectTimeoutWorkItem?.cancel()
+        connectTimeoutWorkItem = nil
         let idStr = call.getString("id")
         if let idStr = idStr, let uuid = UUID(uuidString: idStr) {
             if let target = discoveredPeripherals[uuid] ?? (activeBlePeripheral?.identifier == uuid ? activeBlePeripheral : nil) {
@@ -280,20 +286,81 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
                     activeBleChar = nil
                     activeBlePeripheral = nil
                 }
-                emitLog("Disconnected BLE piano '\(peripheralDisplayName(target))'")
+                let name = peripheralDisplayName(target)
+                emitLog("Disconnected BLE piano '\(name)'")
+                emitBleStatus(level: "info", message: "Disconnected \(name).", peripheralId: uuid.uuidString)
             }
         } else if let active = activeBlePeripheral {
             if let ch = activeBleChar, active.state == .connected {
                 active.setNotifyValue(false, for: ch)
             }
             centralManager?.cancelPeripheralConnection(active)
-            emitLog("Disconnected active BLE piano '\(peripheralDisplayName(active))'")
+            let name = peripheralDisplayName(active)
+            emitLog("Disconnected active BLE piano '\(name)'")
+            emitBleStatus(level: "info", message: "Disconnected \(name).", peripheralId: active.identifier.uuidString)
             activeBleChar = nil
             activeBlePeripheral = nil
         }
         notifyBleDevicesChanged()
         notifyDevicesChanged()
         call.resolve(["peripherals": listBlePeripherals()])
+    }
+
+    @objc func resetBluetoothMidi(_ call: CAPPluginCall) {
+        scanStopWorkItem?.cancel()
+        scanStopWorkItem = nil
+        connectTimeoutWorkItem?.cancel()
+        connectTimeoutWorkItem = nil
+        broadScanActive = false
+        pendingScanAfterPowerOn = false
+        pendingBroadScan = false
+        pendingAutoConnect = false
+
+        if let cm = centralManager {
+            cm.stopScan()
+            if let active = activeBlePeripheral {
+                if let ch = activeBleChar, active.state == .connected {
+                    active.setNotifyValue(false, for: ch)
+                }
+                cm.cancelPeripheralConnection(active)
+            }
+            for p in discoveredPeripherals.values where p.state == .connected || p.state == .connecting {
+                cm.cancelPeripheralConnection(p)
+            }
+        }
+
+        activeBlePeripheral = nil
+        activeBleChar = nil
+        rxBlePacketCount = 0
+        discoveredPeripherals.removeAll()
+        peripheralAdvNames.removeAll()
+        peripheralRssi.removeAll()
+        alreadyConnectedIds.removeAll()
+        midiAdvertisedIds.removeAll()
+
+        // Tear down and rebuild both CoreMIDI and CoreBluetooth cleanly so users never need to restart the app
+        teardownCoreMidi()
+        let restartStatus = MIDIRestart()
+        let setupStatus = setupCoreMidi()
+        let actStatus = activateBluetoothDriver()
+        reconnectAllSources()
+
+        centralManager?.delegate = nil
+        centralManager = CBCentralManager(delegate: self, queue: .main)
+
+        emitLog("Reset Bluetooth & MIDI stack (MIDIRestart=\(restartStatus), setup=\(setupStatus), activateBT=\(actStatus))")
+        emitBleStatus(
+            level: "info",
+            message: "Bluetooth & MIDI stack reset cleanly. Tap '+ Pair New Piano' or 'Reconnect Piano'."
+        )
+        notifyBleDevicesChanged()
+        notifyDevicesChanged()
+
+        call.resolve([
+            "bluetoothState": describeCentralState(centralManager?.state),
+            "devices": listSources(),
+            "peripherals": listBlePeripherals()
+        ])
     }
 
     @objc func forgetBlePeripheral(_ call: CAPPluginCall) {
@@ -769,14 +836,54 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         activeBleChar = nil
         rxBlePacketCount = 0
         peripheral.delegate = self
-        emitLog("Auto-reconnecting to BLE MIDI piano '\(peripheralDisplayName(peripheral))'...")
+        let displayName = peripheralDisplayName(peripheral)
+        emitLog("Auto-reconnecting to BLE MIDI piano '\(displayName)'...")
+        emitBleStatus(level: "info", message: "Auto-reconnecting to \(displayName)…", peripheralId: peripheral.identifier.uuidString)
+        scheduleConnectTimeout(for: peripheral, seconds: 10.0)
         cm.connect(peripheral, options: nil)
+    }
+
+    private func scheduleConnectTimeout(for peripheral: CBPeripheral, seconds: Double) {
+        connectTimeoutWorkItem?.cancel()
+        let targetId = peripheral.identifier
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            let isStillWaiting =
+                self.activeBlePeripheral?.identifier == targetId &&
+                (peripheral.state != .connected || self.activeBleChar == nil)
+            guard isStillWaiting else { return }
+
+            let name = self.peripheralDisplayName(peripheral)
+            self.centralManager?.cancelPeripheralConnection(peripheral)
+            self.activeBlePeripheral = nil
+            self.activeBleChar = nil
+            self.emitLog("BLE connect TIMED OUT for '\(name)' after \(Int(seconds))s — cancelled")
+            self.emitBleStatus(
+                level: "error",
+                message: "Timed out connecting to \(name). Make sure the piano is powered on and not paired to another app/device, or tap Reset Bluetooth MIDI.",
+                peripheralId: targetId.uuidString
+            )
+            self.notifyBleDevicesChanged()
+            self.notifyDevicesChanged()
+        }
+        connectTimeoutWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let stateStr = describeCentralState(central.state)
         emitLog("CBCentralManager state -> \(stateStr)")
-        if central.state == .poweredOn {
+        if central.state == .poweredOff {
+            emitBleStatus(
+                level: "error",
+                message: "iPad Bluetooth is turned off. Enable Bluetooth in iPad Settings, then tap Reconnect Piano."
+            )
+        } else if central.state == .unauthorized {
+            emitBleStatus(
+                level: "error",
+                message: "Bluetooth permission is denied for PianoSightRead. Enable Bluetooth in iPad Settings → PianoSightRead."
+            )
+        } else if central.state == .poweredOn {
             hydrateSavedPeripherals(central)
             refreshRetrievedConnectedPeripherals(central)
             if pendingScanAfterPowerOn {
@@ -831,29 +938,71 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        emitLog("BLE didConnect '\(peripheralDisplayName(peripheral))' — discovering MIDI service...")
+        let name = peripheralDisplayName(peripheral)
+        emitLog("BLE didConnect '\(name)' — discovering MIDI service...")
+        emitBleStatus(level: "info", message: "Connected to \(name) — starting MIDI handshake…", peripheralId: peripheral.identifier.uuidString)
         notifyBleDevicesChanged()
         peripheral.discoverServices([Self.bleMidiServiceUUID])
     }
 
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        emitLog("BLE didFailToConnect '\(peripheral.name ?? "Unnamed")': \(error?.localizedDescription ?? "unknown error")")
+        connectTimeoutWorkItem?.cancel()
+        connectTimeoutWorkItem = nil
+        let name = peripheralDisplayName(peripheral)
+        let errMsg = error?.localizedDescription ?? "connection rejected"
+        emitLog("BLE didFailToConnect '\(name)': \(errMsg)")
+        if activeBlePeripheral?.identifier == peripheral.identifier {
+            activeBlePeripheral = nil
+            activeBleChar = nil
+        }
+        emitBleStatus(
+            level: "error",
+            message: "Failed to connect to \(name) (\(errMsg)). Try Reset Bluetooth MIDI or power-cycle your piano.",
+            peripheralId: peripheral.identifier.uuidString
+        )
         notifyBleDevicesChanged()
+        notifyDevicesChanged()
     }
 
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        let name = peripheralDisplayName(peripheral)
         let errText = error?.localizedDescription ?? "clean disconnect"
-        emitLog("BLE didDisconnect '\(peripheral.name ?? "Unnamed")': \(errText)")
+        emitLog("BLE didDisconnect '\(name)': \(errText)")
         if activeBlePeripheral?.identifier == peripheral.identifier {
+            connectTimeoutWorkItem?.cancel()
+            connectTimeoutWorkItem = nil
             activeBleChar = nil
+            activeBlePeripheral = nil
+        }
+        if let err = error {
+            emitBleStatus(
+                level: "warning",
+                message: "\(name) disconnected unexpectedly (\(err.localizedDescription)). Tap Reconnect Piano or Reset Bluetooth MIDI.",
+                peripheralId: peripheral.identifier.uuidString
+            )
         }
         notifyBleDevicesChanged()
         notifyDevicesChanged()
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        let name = peripheralDisplayName(peripheral)
         if let err = error {
+            connectTimeoutWorkItem?.cancel()
+            connectTimeoutWorkItem = nil
             emitLog("BLE didDiscoverServices error: \(err.localizedDescription)")
+            centralManager?.cancelPeripheralConnection(peripheral)
+            if activeBlePeripheral?.identifier == peripheral.identifier {
+                activeBlePeripheral = nil
+                activeBleChar = nil
+            }
+            emitBleStatus(
+                level: "error",
+                message: "MIDI handshake failed for \(name) (\(err.localizedDescription)). Tap Reset Bluetooth MIDI and try again.",
+                peripheralId: peripheral.identifier.uuidString
+            )
+            notifyBleDevicesChanged()
+            notifyDevicesChanged()
             return
         }
         let services = peripheral.services ?? []
@@ -861,31 +1010,67 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         emitLog("BLE services (\(services.count)): [\(uuids)]")
 
         guard let midiService = services.first(where: { $0.uuid == Self.bleMidiServiceUUID }) else {
-            emitLog("'\(peripheralDisplayName(peripheral))' does not expose BLE-MIDI service — disconnecting")
+            connectTimeoutWorkItem?.cancel()
+            connectTimeoutWorkItem = nil
+            emitLog("'\(name)' does not expose BLE-MIDI service — disconnecting")
             centralManager?.cancelPeripheralConnection(peripheral)
             if activeBlePeripheral?.identifier == peripheral.identifier {
                 activeBlePeripheral = nil
                 activeBleChar = nil
             }
+            emitBleStatus(
+                level: "warning",
+                message: "'\(name)' is not a Bluetooth MIDI piano (no BLE-MIDI service found).",
+                peripheralId: peripheral.identifier.uuidString
+            )
             notifyBleDevicesChanged()
             notifyDevicesChanged()
             return
         }
         // Confirmed real BLE-MIDI piano — remember it for quick reconnect & Forget management
         midiAdvertisedIds.insert(peripheral.identifier)
-        savePiano(id: peripheral.identifier.uuidString, name: peripheralDisplayName(peripheral))
+        savePiano(id: peripheral.identifier.uuidString, name: name)
         peripheral.discoverCharacteristics([Self.bleMidiCharUUID], for: midiService)
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        let name = peripheralDisplayName(peripheral)
         if let err = error {
+            connectTimeoutWorkItem?.cancel()
+            connectTimeoutWorkItem = nil
             emitLog("BLE didDiscoverCharacteristics error: \(err.localizedDescription)")
+            centralManager?.cancelPeripheralConnection(peripheral)
+            if activeBlePeripheral?.identifier == peripheral.identifier {
+                activeBlePeripheral = nil
+                activeBleChar = nil
+            }
+            emitBleStatus(
+                level: "error",
+                message: "MIDI setup failed on \(name) (\(err.localizedDescription)). Tap Reset Bluetooth MIDI and retry.",
+                peripheralId: peripheral.identifier.uuidString
+            )
+            notifyBleDevicesChanged()
+            notifyDevicesChanged()
             return
         }
         let chars = service.characteristics ?? []
         emitLog("BLE MIDI characteristics found: \(chars.count)")
         guard let midiChar = chars.first(where: { $0.uuid == Self.bleMidiCharUUID }) else {
-            emitLog("BLE MIDI I/O characteristic 7772E5DB-... missing!")
+            connectTimeoutWorkItem?.cancel()
+            connectTimeoutWorkItem = nil
+            emitLog("BLE MIDI I/O characteristic 7772E5DB-... missing — disconnecting")
+            centralManager?.cancelPeripheralConnection(peripheral)
+            if activeBlePeripheral?.identifier == peripheral.identifier {
+                activeBlePeripheral = nil
+                activeBleChar = nil
+            }
+            emitBleStatus(
+                level: "error",
+                message: "\(name) is missing the BLE-MIDI characteristic. Tap Reset Bluetooth MIDI and try again.",
+                peripheralId: peripheral.identifier.uuidString
+            )
+            notifyBleDevicesChanged()
+            notifyDevicesChanged()
             return
         }
 
@@ -899,14 +1084,34 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        connectTimeoutWorkItem?.cancel()
+        connectTimeoutWorkItem = nil
+        let name = peripheralDisplayName(peripheral)
         if let err = error {
             emitLog("BLE setNotifyValue ERROR: \(err.localizedDescription)")
+            centralManager?.cancelPeripheralConnection(peripheral)
+            if activeBlePeripheral?.identifier == peripheral.identifier {
+                activeBlePeripheral = nil
+                activeBleChar = nil
+            }
+            emitBleStatus(
+                level: "error",
+                message: "Could not subscribe to MIDI notes on \(name) (\(err.localizedDescription)). Tap Reset Bluetooth MIDI and retry.",
+                peripheralId: peripheral.identifier.uuidString
+            )
+            notifyBleDevicesChanged()
+            notifyDevicesChanged()
             return
         }
         emitLog("BLE MIDI notify=\(characteristic.isNotifying) (READY to receive notes!)")
         let actStatus = activateBluetoothDriver()
         reconnectAllSources()
         emitLog("Post-BLE MIDIBluetoothDriverActivateAllConnections status=\(actStatus)")
+        emitBleStatus(
+            level: "success",
+            message: "Connected to \(name) and ready — play any key to test!",
+            peripheralId: peripheral.identifier.uuidString
+        )
         notifyBleDevicesChanged()
         notifyDevicesChanged()
     }
@@ -952,6 +1157,19 @@ public class CoreMidiPlugin: CAPPlugin, CAPBridgedPlugin, UIAdaptivePresentation
         let list = listBlePeripherals()
         DispatchQueue.main.async { [weak self] in
             self?.notifyListeners("bleDevicesChanged", data: ["peripherals": list])
+        }
+    }
+
+    private func emitBleStatus(level: String, message: String, peripheralId: String? = nil) {
+        var payload: [String: Any] = [
+            "level": level,
+            "message": message
+        ]
+        if let pid = peripheralId {
+            payload["peripheralId"] = pid
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.notifyListeners("bleStatus", data: payload)
         }
     }
 
