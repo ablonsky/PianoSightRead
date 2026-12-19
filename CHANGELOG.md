@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
+### Frontend & Practice UI
+- add local multi-user profiles, lead sheet Wait Mode/Free Play/filtered Next, BLE status UI, layout and bass clef fixes (`f1d4dcc`)
+
+### iPad Native / CoreMIDI
+- harden BLE MIDI connection timeout, error teardown, status events, and reset recovery (`c643747`)
+
+### Music Pipeline (Python)
+- add Grade 1-2 simple LH pack, strip metronome marks, and refine LH accompaniment grading (`1561fa0`)
+
 ## [0.9.0] - 2026-12-18
 
 ### Frontend & Practice UI
