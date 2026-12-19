@@ -41,12 +41,92 @@ export interface ChordReadingScreenProps {
   onOpenSettings: () => void;
 }
 
-type ChordPhase = 'PREVIEW' | 'COUNT_IN' | 'PLAYING' | 'REVIEW';
+type ChordPhase = 'PREVIEW' | 'COUNT_IN' | 'PLAYING' | 'FREE_PLAY' | 'WAIT_MODE' | 'REVIEW';
+
+interface LeadSheetWaitStep {
+  onsetBeats: number;
+  noteIds: string[];
+  melodyPitches: number[];
+  chordSymbol: string | null;
+  chordPcs: number[];
+  requiresChord: boolean;
+}
 
 const PC_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 function formatPitchClasses(pcs: number[]): string {
   return pcs.map((pc) => PC_NAMES[((pc % 12) + 12) % 12]).join('–');
+}
+
+function midiToPitchName(midi: number): string {
+  const octave = Math.floor(midi / 12) - 1;
+  return `${PC_NAMES[((midi % 12) + 12) % 12]}${octave}`;
+}
+
+function transposeChordLabel(symbol: string, semitones: number): string {
+  if (semitones === 0) return symbol;
+  const noteToPc: Record<string, number> = {
+    C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
+    'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
+  };
+  return symbol.replace(/\b([A-G][#b]?)/g, (tok) => {
+    const pc = noteToPc[tok];
+    if (pc === undefined) return tok;
+    return PC_NAMES[(((pc + semitones) % 12) + 12) % 12];
+  });
+}
+
+function buildLeadSheetWaitSteps(sheet: LeadSheetDetail, shift: number): LeadSheetWaitStep[] {
+  const melody = sheet.melodyEvents
+    .filter((n) => !n.is_tied_continuation)
+    .sort((a, b) => a.onset_beats - b.onset_beats || a.midi_pitch - b.midi_pitch);
+
+  const chords = [...sheet.chordEvents].sort((a, b) => a.onset_beats - b.onset_beats);
+  const steps: LeadSheetWaitStep[] = [];
+  let lastChordId: string | null = null;
+
+  for (const n of melody) {
+    const shiftedPitch = Math.max(21, Math.min(108, n.midi_pitch + shift));
+    const last = steps[steps.length - 1];
+    if (last && Math.abs(last.onsetBeats - n.onset_beats) <= 0.02) {
+      last.noteIds.push(n.note_id);
+      if (!last.melodyPitches.includes(shiftedPitch)) {
+        last.melodyPitches.push(shiftedPitch);
+      }
+      continue;
+    }
+
+    // Find the latest chord span active at or before this melody beat
+    let activeChord = chords[0] ?? null;
+    for (const ch of chords) {
+      if (ch.onset_beats <= n.onset_beats + 0.05) {
+        activeChord = ch;
+      } else {
+        break;
+      }
+    }
+
+    const chordId = activeChord?.chord_id ?? null;
+    const isNewChord = chordId !== null && chordId !== lastChordId;
+    if (isNewChord) lastChordId = chordId;
+
+    const shiftedPcs = activeChord
+      ? Array.from(
+          new Set(activeChord.chord_pcs.map((pc) => (((pc + shift) % 12) + 12) % 12)),
+        )
+      : [];
+
+    steps.push({
+      onsetBeats: n.onset_beats,
+      noteIds: [n.note_id],
+      melodyPitches: [shiftedPitch],
+      chordSymbol: activeChord ? transposeChordLabel(activeChord.symbol, shift) : null,
+      chordPcs: shiftedPcs,
+      requiresChord: isNewChord && shiftedPcs.length > 0,
+    });
+  }
+
+  return steps;
 }
 
 function noteGradeToColor(grade: NoteGrade): NoteGradeColor {
@@ -94,6 +174,10 @@ export function ChordReadingScreen({
   const [tempoOverrideBpm, setTempoOverrideBpm] = useState<number | null>(null);
   const [noteGrades, setNoteGrades] = useState<Record<string, NoteGradeColor>>({});
   const [lastResult, setLastResult] = useState<ChordReadingResult | null>(null);
+  const [waitStepIndex, setWaitStepIndex] = useState<number>(0);
+  const [waitTotalSteps, setWaitTotalSteps] = useState<number>(0);
+  const [waitWrongFlash, setWaitWrongFlash] = useState<string | null>(null);
+  const [waitCompletedMessage, setWaitCompletedMessage] = useState<string | null>(null);
 
   // Fake Book Library filters
   const [search, setSearch] = useState('');
@@ -112,6 +196,12 @@ export function ChordReadingScreen({
   const tempoOverrideRef = useRef<number | null>(null);
   tempoOverrideRef.current = tempoOverrideBpm;
 
+  const waitStepsRef = useRef<LeadSheetWaitStep[]>([]);
+  const waitIndexRef = useRef<number>(0);
+  const waitHitMelodyRef = useRef<Set<number>>(new Set());
+  const waitHitChordPcsRef = useRef<Set<number>>(new Set());
+  const freePlayCursorRef = useRef<number>(0);
+
   const stopPlayback = useCallback(() => {
     stopMetronome();
     if (tickRef.current !== null) {
@@ -129,6 +219,10 @@ export function ChordReadingScreen({
       stopPlayback();
       setNoteGrades({});
       setLastResult(null);
+      setWaitStepIndex(0);
+      setWaitTotalSteps(0);
+      setWaitWrongFlash(null);
+      setWaitCompletedMessage(null);
       setCountInBeat(0);
       setTranspose(0);
       setTempoOverrideBpm(null);
@@ -190,11 +284,97 @@ export function ChordReadingScreen({
     });
   }, [saveLeadSheetResult, stopPlayback]);
 
-  // Subscribe to shared MIDI input while playing a lead sheet (including early Beat 1 at end of count-in)
+  // Subscribe to shared MIDI input for graded playback, Free Play (Unrated), and Wait Mode
   useEffect(() => {
     return subscribeRawMidi((event) => {
-      const session = sessionRef.current;
       const curPhase = phaseRef.current;
+
+      if (curPhase === 'WAIT_MODE') {
+        if (event.kind !== 'note_on' || event.velocity <= 0) return;
+        const steps = waitStepsRef.current;
+        const idx = waitIndexRef.current;
+        const step = steps[idx];
+        if (!step) return;
+
+        const pitch = event.midi_pitch;
+        const pc = ((pitch % 12) + 12) % 12;
+        const isTargetMelody = step.melodyPitches.includes(pitch);
+        const isTargetChordTone = step.chordPcs.includes(pc);
+
+        if (isTargetMelody) {
+          waitHitMelodyRef.current.add(pitch);
+        }
+        if (step.requiresChord && isTargetChordTone && !isTargetMelody) {
+          waitHitChordPcsRef.current.add(pc);
+        } else if (step.requiresChord && isTargetChordTone && pitch < Math.min(...step.melodyPitches)) {
+          waitHitChordPcsRef.current.add(pc);
+        }
+
+        if (!isTargetMelody && !(step.requiresChord && isTargetChordTone)) {
+          setWaitWrongFlash(`Played ${midiToPitchName(pitch)}`);
+          return;
+        }
+        setWaitWrongFlash(null);
+
+        const melodyDone = step.melodyPitches.every((p) => waitHitMelodyRef.current.has(p));
+        const neededChordTones = step.requiresChord ? Math.min(2, step.chordPcs.length) : 0;
+        // Also count melody pitch-class if user voices a compact 2-note shell in LH + melody in RH
+        const combinedChordHits = new Set<number>(waitHitChordPcsRef.current);
+        if (melodyDone && step.requiresChord) {
+          for (const mp of step.melodyPitches) {
+            const mpc = ((mp % 12) + 12) % 12;
+            if (step.chordPcs.includes(mpc) && waitHitChordPcsRef.current.size >= 1) {
+              combinedChordHits.add(mpc);
+            }
+          }
+        }
+        const chordDone = !step.requiresChord || combinedChordHits.size >= neededChordTones;
+
+        if (melodyDone && chordDone) {
+          setNoteGrades((prev) => {
+            const next = { ...prev };
+            for (const nid of step.noteIds) {
+              next[nid] = 'correct';
+            }
+            return next;
+          });
+          const nextIdx = idx + 1;
+          waitIndexRef.current = nextIdx;
+          waitHitMelodyRef.current = new Set();
+          waitHitChordPcsRef.current = new Set();
+          setWaitStepIndex(nextIdx);
+
+          if (nextIdx >= steps.length) {
+            setWaitCompletedMessage('Completed Wait Mode (unrated) — ready to play in tempo!');
+            setPhase('PREVIEW');
+          }
+        }
+        return;
+      }
+
+      if (curPhase === 'FREE_PLAY') {
+        if (event.kind !== 'note_on' || event.velocity <= 0) return;
+        const steps = waitStepsRef.current;
+        const cur = freePlayCursorRef.current;
+        // Gently highlight matching melody notes near the current cursor as the user plays freely
+        for (let offset = 0; offset < 4 && cur + offset < steps.length; offset += 1) {
+          const st = steps[cur + offset];
+          if (st.melodyPitches.includes(event.midi_pitch)) {
+            freePlayCursorRef.current = cur + offset + 1;
+            setNoteGrades((prev) => {
+              const next = { ...prev };
+              for (const nid of st.noteIds) {
+                next[nid] = 'correct';
+              }
+              return next;
+            });
+            break;
+          }
+        }
+        return;
+      }
+
+      const session = sessionRef.current;
       if (!session) return;
       if (curPhase === 'COUNT_IN') {
         if (
@@ -230,6 +410,8 @@ export function ChordReadingScreen({
     stopPlayback();
     setNoteGrades({});
     setLastResult(null);
+    setWaitWrongFlash(null);
+    setWaitCompletedMessage(null);
     setCountInBeat(1);
     setPhase('COUNT_IN');
 
@@ -297,20 +479,53 @@ export function ChordReadingScreen({
     stopPlayback,
   ]);
 
-  const loadNextUnseenSheet = useCallback(() => {
-    if (leadSheets.length <= 1) return;
-    const currentId = activeSheet?.leadSheetId;
-    const unseen = leadSheets.find(
-      (ls) => ls.leadSheetId !== currentId && !playSummaries[ls.leadSheetId],
-    );
-    if (unseen) {
-      void openLeadSheet(unseen.leadSheetId);
-      return;
+  const startFreePlay = useCallback(() => {
+    const sheet = activeSheetRef.current;
+    if (!sheet) return;
+    stopPlayback();
+    setNoteGrades({});
+    setLastResult(null);
+    setWaitWrongFlash(null);
+    setWaitCompletedMessage(null);
+    waitStepsRef.current = buildLeadSheetWaitSteps(sheet, transposeRef.current);
+    freePlayCursorRef.current = 0;
+    setPhase('FREE_PLAY');
+  }, [stopPlayback]);
+
+  const startLeadSheetWaitMode = useCallback(() => {
+    const sheet = activeSheetRef.current;
+    if (!sheet) return;
+    stopPlayback();
+    setNoteGrades({});
+    setLastResult(null);
+    setWaitWrongFlash(null);
+    setWaitCompletedMessage(null);
+    const steps = buildLeadSheetWaitSteps(sheet, transposeRef.current);
+    if (steps.length === 0) return;
+    waitStepsRef.current = steps;
+    waitIndexRef.current = 0;
+    waitHitMelodyRef.current = new Set();
+    waitHitChordPcsRef.current = new Set();
+    setWaitStepIndex(0);
+    setWaitTotalSteps(steps.length);
+    setPhase('WAIT_MODE');
+  }, [stopPlayback]);
+
+  const skipWaitStep = useCallback(() => {
+    const steps = waitStepsRef.current;
+    const idx = waitIndexRef.current;
+    if (idx >= steps.length) return;
+    const nextIdx = idx + 1;
+    waitIndexRef.current = nextIdx;
+    waitHitMelodyRef.current = new Set();
+    waitHitChordPcsRef.current = new Set();
+    setWaitWrongFlash(null);
+    setWaitStepIndex(nextIdx);
+    if (nextIdx >= steps.length) {
+      setWaitCompletedMessage('Completed Wait Mode (unrated) — ready to play in tempo!');
+      setPhase('PREVIEW');
     }
-    const idx = leadSheets.findIndex((ls) => ls.leadSheetId === currentId);
-    const next = leadSheets[(idx + 1) % leadSheets.length];
-    void openLeadSheet(next.leadSheetId);
-  }, [activeSheet?.leadSheetId, leadSheets, openLeadSheet, playSummaries]);
+  }, []);
 
   // Windows dev helper: simulate playing melody + LH broken-chord voicing
   const runSimulatedChordRun = useCallback(async () => {
@@ -433,7 +648,41 @@ export function ChordReadingScreen({
     [leadSheets, playSummaries],
   );
 
-  const isBusy = phase === 'COUNT_IN' || phase === 'PLAYING';
+  // Active traversal queue honors current Fake Book search/category filters
+  const activeQueue = useMemo(
+    () => (filteredSheets.length > 0 ? filteredSheets : leadSheets),
+    [filteredSheets, leadSheets],
+  );
+
+  const activeQueueIndex = useMemo(() => {
+    if (!activeSheet) return -1;
+    return activeQueue.findIndex((ls) => ls.leadSheetId === activeSheet.leadSheetId);
+  }, [activeQueue, activeSheet]);
+
+  const navigateQueue = useCallback(
+    (delta: 1 | -1) => {
+      if (activeQueue.length <= 1) return;
+      const curIdx = activeQueue.findIndex((ls) => ls.leadSheetId === activeSheet?.leadSheetId);
+      const nextIdx =
+        curIdx < 0
+          ? 0
+          : (curIdx + delta + activeQueue.length) % activeQueue.length;
+      void openLeadSheet(activeQueue[nextIdx].leadSheetId);
+    },
+    [activeQueue, activeSheet?.leadSheetId, openLeadSheet],
+  );
+
+  const loadNextUnseenSheet = useCallback(() => {
+    navigateQueue(1);
+  }, [navigateQueue]);
+
+  const isBusy =
+    phase === 'COUNT_IN' ||
+    phase === 'PLAYING' ||
+    phase === 'FREE_PLAY' ||
+    phase === 'WAIT_MODE';
+  const currentWaitStep =
+    phase === 'WAIT_MODE' ? (waitStepsRef.current[waitStepIndex] ?? null) : null;
   const activeBpm = Math.max(
     40,
     Math.min(160, tempoOverrideBpm ?? activeSheet?.suggestedBpm ?? 76),
@@ -732,6 +981,44 @@ export function ChordReadingScreen({
             </div>
           )}
 
+          {phase === 'WAIT_MODE' && currentWaitStep && (
+            <div className="wait-banner" data-testid="chord-wait-banner">
+              <span>
+                <strong>
+                  Wait Mode: Step {Math.min(waitStepIndex + 1, waitTotalSteps)} / {waitTotalSteps}
+                </strong>{' '}
+                · Melody:{' '}
+                <strong>
+                  {currentWaitStep.melodyPitches.map(midiToPitchName).join(' + ')}
+                </strong>
+                {currentWaitStep.chordSymbol && (
+                  <>
+                    {' '}
+                    · Chord: <strong>{currentWaitStep.chordSymbol}</strong> (
+                    {formatPitchClasses(currentWaitStep.chordPcs)})
+                    {currentWaitStep.requiresChord ? ' — play chord + melody' : ''}
+                  </>
+                )}
+              </span>
+              {waitWrongFlash && <span className="wrong-flash">{waitWrongFlash}</span>}
+            </div>
+          )}
+
+          {phase === 'FREE_PLAY' && (
+            <div className="wait-banner" data-testid="chord-free-play-banner">
+              <span>
+                <strong>Play Unrated (Free Play)</strong> — Play at your own pace; matching melody
+                notes highlight as you go. Nothing is graded or recorded.
+              </span>
+            </div>
+          )}
+
+          {phase === 'PREVIEW' && waitCompletedMessage && (
+            <div className="wait-banner" data-testid="chord-wait-done-banner">
+              <span>✓ {waitCompletedMessage}</span>
+            </div>
+          )}
+
           <main className="paper-stage" data-testid="chord-paper-stage">
             {activeSheet ? (
               <SheetMusicView
@@ -799,7 +1086,7 @@ export function ChordReadingScreen({
                   data-testid="chord-next-btn"
                   onClick={loadNextUnseenSheet}
                 >
-                  Next Unseen Lead Sheet →
+                  Next Chart →
                 </button>
                 <button
                   type="button"
@@ -834,12 +1121,45 @@ export function ChordReadingScreen({
                     <button
                       type="button"
                       className="btn btn-secondary"
+                      data-testid="chord-free-play-btn"
+                      disabled={!activeSheet}
+                      onClick={startFreePlay}
+                    >
+                      Play Unrated
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="chord-wait-btn"
+                      disabled={!activeSheet}
+                      onClick={startLeadSheetWaitMode}
+                    >
+                      Wait Mode
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-compact"
+                      data-testid="chord-prev-btn"
+                      disabled={activeQueue.length <= 1}
+                      onClick={() => navigateQueue(-1)}
+                    >
+                      ← Prev
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
                       data-testid="chord-skip-btn"
-                      disabled={leadSheets.length <= 1}
-                      onClick={loadNextUnseenSheet}
+                      disabled={activeQueue.length <= 1}
+                      onClick={() => navigateQueue(1)}
                     >
                       Next Chart →
                     </button>
+                    {activeQueueIndex >= 0 && (
+                      <span className="badge badge-muted" data-testid="chord-queue-pos">
+                        {activeQueueIndex + 1} / {activeQueue.length}
+                        {eraFilter !== 'all' || search.trim() ? ' (filtered)' : ''}
+                      </span>
+                    )}
                     {import.meta.env.DEV && (
                       <button
                         type="button"
@@ -854,7 +1174,7 @@ export function ChordReadingScreen({
                   </>
                 )}
 
-                {isBusy && (
+                {(phase === 'COUNT_IN' || phase === 'PLAYING') && (
                   <>
                     <span className="badge badge-grade">
                       {phase === 'COUNT_IN'
@@ -871,6 +1191,55 @@ export function ChordReadingScreen({
                       }}
                     >
                       Cancel
+                    </button>
+                  </>
+                )}
+
+                {phase === 'FREE_PLAY' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      data-testid="chord-free-play-done-btn"
+                      onClick={() => {
+                        setNoteGrades({});
+                        setPhase('PREVIEW');
+                      }}
+                    >
+                      Done
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={activeQueue.length <= 1}
+                      onClick={() => navigateQueue(1)}
+                    >
+                      Next Chart →
+                    </button>
+                  </>
+                )}
+
+                {phase === 'WAIT_MODE' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="chord-wait-skip-btn"
+                      onClick={skipWaitStep}
+                    >
+                      Skip Step →
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      data-testid="chord-exit-wait-btn"
+                      onClick={() => {
+                        setNoteGrades({});
+                        setWaitWrongFlash(null);
+                        setPhase('PREVIEW');
+                      }}
+                    >
+                      Exit Wait Mode
                     </button>
                   </>
                 )}

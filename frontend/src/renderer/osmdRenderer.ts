@@ -106,6 +106,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
       drawPartNames: false,
       drawPartAbbreviations: false,
       drawMeasureNumbers: true,
+      drawMetronomeMarks: false,
       measureNumberInterval: 4,
       followCursor: false,
     });
@@ -319,6 +320,38 @@ export class OsmdSheetRenderer implements SheetRenderer {
     }
   }
 
+  private resolveIsBassClef(
+    measureList: VexFlowMeasure[][],
+    targetMeasureIdx: number,
+    staffIdx: number,
+  ): boolean {
+    // In a 2-staff grand staff, staff 0 defaults to Treble and staff 1 defaults to Bass.
+    // Note: VexFlow initializes every Stave with `clef = "treble"` unless an explicit clef symbol
+    // is drawn on THAT measure, so reading `vfStave.clef` on continuation measures wrongly turns
+    // bass staves into treble. Instead, track actual ClefInstructions from measure 0..target.
+    let isBass = staffIdx === 1;
+    for (let m = 0; m <= targetMeasureIdx; m += 1) {
+      const gMeasure = measureList[m]?.[staffIdx];
+      if (!gMeasure) continue;
+
+      const srcMeasure = gMeasure.parentSourceMeasure as unknown as {
+        FirstInstructionsStaffEntries?: Array<{
+          Instructions?: Array<{ ClefType?: number }>;
+        }>;
+      };
+      const entry = srcMeasure?.FirstInstructionsStaffEntries?.[staffIdx];
+      if (entry?.Instructions) {
+        for (const instr of entry.Instructions) {
+          if (typeof instr.ClefType === 'number') {
+            // OSMD ClefEnum: G = 0 (Treble), F = 1 (Bass)
+            isBass = instr.ClefType === 1;
+          }
+        }
+      }
+    }
+    return isBass;
+  }
+
   /**
    * Overlay unwanted/extra MIDI strikes directly onto OSMD's rendered SVG as red notehead dots
    * positioned by exact measure, beat fraction, staff clef, and diatonic pitch line.
@@ -328,7 +361,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
     if (extraNotes.length === 0) return;
 
     const svg = this.container.querySelector('svg');
-    const measureList = this.osmd.GraphicSheet?.MeasureList;
+    const measureList = this.osmd.GraphicSheet?.MeasureList as VexFlowMeasure[][] | undefined;
     if (!svg || !measureList || measureList.length === 0) return;
 
     const layer = document.createElementNS(SVG_NS, 'g');
@@ -368,9 +401,7 @@ export class OsmdSheetRenderer implements SheetRenderer {
       );
       let cx = noteStartX + beatFrac * (noteEndX - noteStartX);
 
-      // Detect active clef on the VexFlow stave (fallback to staff index)
-      const staveClef = (vfStave as unknown as { clef?: string }).clef;
-      const isBassClef = staveClef ? staveClef.toLowerCase().includes('bass') : staffIdx === 1;
+      const isBassClef = this.resolveIsBassClef(measureList, mIdx, staffIdx);
       const { line, accidental } = midiToStaffLine(ev.midi_pitch, isBassClef, keyFifths);
       const cy = vfStave.getYForLine(line);
       if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue;

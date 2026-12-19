@@ -1,17 +1,28 @@
 import { useState } from 'react';
-import type { UserSettings } from '../adapters/db/userDb';
-import type { BleMidiPeripheralInfo, CoreMidiDiagnostics } from '../adapters/midi/nativeMidi';
+import type { UserProfileSummary, UserSettings } from '../adapters/db/userDb';
+import type {
+  BleMidiPeripheralInfo,
+  BleStatusEvent,
+  CoreMidiDiagnostics,
+} from '../adapters/midi/nativeMidi';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
 import { isNativeIos } from '../adapters/platform';
 
 export interface SettingsModalProps {
+  profiles: UserProfileSummary[];
+  activeProfileId: number;
   settings: UserSettings;
   midiDevices: MidiDeviceInfo[];
   blePeripherals: BleMidiPeripheralInfo[];
+  bleStatus: BleStatusEvent | null;
   midiDiagnostics: CoreMidiDiagnostics | null;
   midiLogs: string[];
   lastPlayedNote: string | null;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
+  onSwitchProfile: (profileId: number) => Promise<void>;
+  onCreateProfile: (name: string, startingRating?: number) => Promise<void>;
+  onRenameProfile: (profileId: number, name: string) => Promise<void>;
+  onDeleteProfile: (profileId: number) => Promise<void>;
   onConnectMidi: () => Promise<string>;
   onPairNewPiano: () => Promise<string>;
   onOpenApplePicker: () => Promise<string>;
@@ -20,19 +31,27 @@ export interface SettingsModalProps {
   onConnectBlePeripheral: (id: string) => Promise<string>;
   onDisconnectBlePeripheral: (id?: string) => Promise<string>;
   onForgetBlePeripheral: (id: string, name?: string) => Promise<string>;
+  onResetBluetoothMidi: () => Promise<string>;
   onClearLogs: () => Promise<void>;
   onResetCalibration: (startingRating: number) => void;
   onClose: () => void;
 }
 
 export function SettingsModal({
+  profiles,
+  activeProfileId,
   settings,
   midiDevices,
   blePeripherals,
+  bleStatus,
   midiDiagnostics,
   midiLogs,
   lastPlayedNote,
   onUpdateSettings,
+  onSwitchProfile,
+  onCreateProfile,
+  onRenameProfile,
+  onDeleteProfile,
   onConnectMidi,
   onPairNewPiano,
   onOpenApplePicker,
@@ -41,15 +60,22 @@ export function SettingsModal({
   onConnectBlePeripheral,
   onDisconnectBlePeripheral,
   onForgetBlePeripheral,
+  onResetBluetoothMidi,
   onClearLogs,
   onResetCalibration,
   onClose,
 }: SettingsModalProps) {
   const [midiMessage, setMidiMessage] = useState<string | null>(null);
   const [isScanningNew, setIsScanningNew] = useState(false);
+  const [isResettingBt, setIsResettingBt] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [startRating, setStartRating] = useState<number>(1000);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [newProfileStartRating, setNewProfileStartRating] = useState<number>(800);
+  const [renameDraft, setRenameDraft] = useState<string>('');
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const nativeIos = isNativeIos();
+  const activeProfileObj = profiles.find((p) => p.profileId === activeProfileId);
 
   async function handleConnectMidi() {
     const msg = await onConnectMidi();
@@ -92,6 +118,41 @@ export function SettingsModal({
   async function handleForgetBle(id: string, name: string) {
     const msg = await onForgetBlePeripheral(id, name);
     setMidiMessage(msg);
+  }
+
+  async function handleResetBluetoothMidi() {
+    setIsResettingBt(true);
+    setIsScanningNew(false);
+    try {
+      const msg = await onResetBluetoothMidi();
+      setMidiMessage(msg);
+    } finally {
+      setIsResettingBt(false);
+    }
+  }
+
+  async function handleAddProfile() {
+    const trimmed = newProfileName.trim();
+    if (!trimmed) return;
+    try {
+      await onCreateProfile(trimmed, newProfileStartRating);
+      setNewProfileName('');
+      setProfileNotice(`Switched to new profile "${trimmed}".`);
+    } catch (err) {
+      setProfileNotice(err instanceof Error ? err.message : 'Could not create profile.');
+    }
+  }
+
+  async function handleRenameActiveProfile() {
+    const trimmed = renameDraft.trim();
+    if (!trimmed || !activeProfileObj) return;
+    try {
+      await onRenameProfile(activeProfileObj.profileId, trimmed);
+      setRenameDraft('');
+      setProfileNotice(`Renamed profile to "${trimmed}".`);
+    } catch (err) {
+      setProfileNotice(err instanceof Error ? err.message : 'Could not rename profile.');
+    }
   }
 
   async function handleCopyLogs() {
@@ -141,6 +202,119 @@ export function SettingsModal({
             Close
           </button>
         </div>
+
+        <section className="modal-section" data-testid="profiles-section">
+          <h3>Player Profiles (Local Only)</h3>
+          <p className="muted-copy">
+            Each player keeps their own sight-reading rating, skill stats, and played history on
+            this device (name only — no accounts or cloud sync). Uploaded sheet music is shared
+            across profiles on this iPad.
+          </p>
+
+          <ul className="diag-ble-list" style={{ marginBottom: '0.65rem' }}>
+            {profiles.map((p) => {
+              const isActive = p.profileId === activeProfileId;
+              return (
+                <li key={p.profileId} className="diag-ble-item" data-testid="profile-row">
+                  <span className="ble-device-meta">
+                    <strong>{p.name}</strong>
+                    <span className="ble-device-tags">
+                      Rating {Math.round(p.rating)} · {p.attemptsCount} rated
+                      {isActive ? ' · Active' : ''}
+                    </span>
+                  </span>
+                  <div className="ble-item-actions">
+                    {!isActive && (
+                      <button
+                        type="button"
+                        className="btn btn-compact btn-primary"
+                        data-testid="switch-profile-btn"
+                        onClick={() => {
+                          setProfileNotice(`Switched to ${p.name}.`);
+                          void onSwitchProfile(p.profileId);
+                        }}
+                      >
+                        Switch
+                      </button>
+                    )}
+                    {profiles.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-compact btn-danger-ghost"
+                        data-testid="delete-profile-btn"
+                        onClick={() => {
+                          setProfileNotice(`Deleted profile ${p.name}.`);
+                          void onDeleteProfile(p.profileId);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="midi-row" style={{ marginBottom: '0.5rem' }}>
+            <input
+              type="text"
+              className="library-search-input"
+              data-testid="new-profile-name-input"
+              placeholder="New player name (e.g. Alex)"
+              maxLength={32}
+              value={newProfileName}
+              onChange={(e) => setNewProfileName(e.target.value)}
+            />
+            <select
+              className="excerpt-select"
+              style={{ width: 'auto' }}
+              aria-label="New profile starting level"
+              value={newProfileStartRating}
+              onChange={(e) => setNewProfileStartRating(Number(e.target.value))}
+            >
+              <option value={650}>Start Grade 1</option>
+              <option value={800}>Start Grade 2</option>
+              <option value={1000}>Start Grade 3</option>
+              <option value={1200}>Start Grade 4</option>
+              <option value={1400}>Start Grade 5</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              data-testid="create-profile-btn"
+              disabled={!newProfileName.trim()}
+              onClick={() => void handleAddProfile()}
+            >
+              + Add Player
+            </button>
+          </div>
+
+          {activeProfileObj && (
+            <div className="midi-row">
+              <input
+                type="text"
+                className="library-search-input"
+                data-testid="rename-profile-input"
+                placeholder={`Rename "${activeProfileObj.name}"…`}
+                maxLength={32}
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                data-testid="rename-profile-btn"
+                disabled={!renameDraft.trim()}
+                onClick={() => void handleRenameActiveProfile()}
+              >
+                Rename
+              </button>
+            </div>
+          )}
+
+          {profileNotice && <p className="muted-copy">{profileNotice}</p>}
+        </section>
 
         <section className="modal-section">
           <h3>Practice Preferences</h3>
@@ -223,11 +397,37 @@ export function SettingsModal({
                 >
                   Apple MIDI Picker
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  data-testid="reset-bluetooth-midi-btn"
+                  disabled={isResettingBt}
+                  onClick={() => void handleResetBluetoothMidi()}
+                >
+                  {isResettingBt ? 'Resetting…' : 'Reset Bluetooth MIDI'}
+                </button>
               </>
             )}
             {lastPlayedNote && <span className="badge">Last Key: {lastPlayedNote}</span>}
           </div>
-          {midiMessage && <p className="muted-copy">{midiMessage}</p>}
+          {bleStatus && (
+            <p
+              className={`ble-status-banner ble-status-${bleStatus.level}`}
+              data-testid="ble-status-banner"
+            >
+              {bleStatus.level === 'error'
+                ? '⚠ '
+                : bleStatus.level === 'warning'
+                  ? '⚠ '
+                  : bleStatus.level === 'success'
+                    ? '✓ '
+                    : '● '}
+              {bleStatus.message}
+            </p>
+          )}
+          {midiMessage && (!bleStatus || bleStatus.message !== midiMessage) && (
+            <p className="muted-copy">{midiMessage}</p>
+          )}
           <p className="muted-copy">
             Connected piano:{' '}
             <strong>
@@ -271,14 +471,21 @@ export function SettingsModal({
                           >
                             Disconnect
                           </button>
+                        ) : isConnecting ? (
+                          <button
+                            type="button"
+                            className="btn btn-compact btn-danger-ghost"
+                            onClick={() => void handleDisconnectBle(p.id)}
+                          >
+                            Cancel
+                          </button>
                         ) : (
                           <button
                             type="button"
                             className="btn btn-compact btn-primary"
-                            disabled={isConnecting}
                             onClick={() => void handleConnectBle(p.id)}
                           >
-                            {isConnecting ? 'Connecting...' : 'Connect'}
+                            Connect
                           </button>
                         )}
                         {(p.isSaved || isConnected || p.alreadyConnected) && (

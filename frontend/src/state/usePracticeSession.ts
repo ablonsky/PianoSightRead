@@ -16,6 +16,7 @@ import {
   type ExcerptPlaySummary,
   type LeadSheetPlaySummary,
   type SaveLeadSheetAttemptInput,
+  type UserProfileSummary,
   type UserRepo,
   type UserSettings,
 } from '../adapters/db/userDb';
@@ -47,6 +48,7 @@ import {
 import {
   NativeCoreMidiTransport,
   type BleMidiPeripheralInfo,
+  type BleStatusEvent,
   type CoreMidiDiagnostics,
 } from '../adapters/midi/nativeMidi';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
@@ -102,6 +104,8 @@ export function usePracticeSession() {
   const [error, setError] = useState<string | null>(null);
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null);
 
+  const [profiles, setProfiles] = useState<UserProfileSummary[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<number>(1);
   const [profile, setProfile] = useState<UserProfile>({
     rating: 1000,
     rating_rd: 350,
@@ -138,6 +142,7 @@ export function usePracticeSession() {
 
   const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>([]);
   const [blePeripherals, setBlePeripherals] = useState<BleMidiPeripheralInfo[]>([]);
+  const [bleStatus, setBleStatus] = useState<BleStatusEvent | null>(null);
   const [midiDiagnostics, setMidiDiagnostics] = useState<CoreMidiDiagnostics | null>(null);
   const [midiLogs, setMidiLogs] = useState<string[]>([]);
   const [lastPlayedNote, setLastPlayedNote] = useState<string | null>(null);
@@ -259,15 +264,18 @@ export function usePracticeSession() {
       bpmUsed: excerpt.suggestedBpm,
     });
 
-    const [nextProfile, nextSkills, nextRecents, nextSeenMap, nextPlaySummaries] = await Promise.all([
-      userRepo.getProfile(),
-      userRepo.getSkillStats(),
-      userRepo.getRecentAttempts(30),
-      userRepo.getSeenExcerptTimestamps(),
-      userRepo.getExcerptPlaySummaries(),
-    ]);
+    const [nextProfile, nextSkills, nextRecents, nextSeenMap, nextPlaySummaries, nextProfiles] =
+      await Promise.all([
+        userRepo.getProfile(),
+        userRepo.getSkillStats(),
+        userRepo.getRecentAttempts(30),
+        userRepo.getSeenExcerptTimestamps(),
+        userRepo.getExcerptPlaySummaries(),
+        userRepo.listProfiles(),
+      ]);
 
     setProfile(nextProfile);
+    setProfiles(nextProfiles);
     setSkills(nextSkills);
     setRecentAttempts(nextRecents);
     setSeenExcerptIds(Object.keys(nextSeenMap));
@@ -376,6 +384,9 @@ export function usePracticeSession() {
     const unsubBleDevices = nativeMidi.onBleDevicesChanged((peripherals) => {
       setBlePeripherals(peripherals);
     });
+    const unsubBleStatus = nativeMidi.onBleStatus((status) => {
+      setBleStatus(status);
+    });
     const unsubMidiLog = nativeMidi.onLog((line) => {
       setMidiLogs((prev) => [...prev.slice(-79), line]);
     });
@@ -417,6 +428,8 @@ export function usePracticeSession() {
           corpusLeadSheets,
           userExcerpts,
           userLeadSheets,
+          allProfiles,
+          curProfileId,
           userProfile,
           userSkills,
           userSettings,
@@ -429,6 +442,8 @@ export function usePracticeSession() {
           corpus.listLeadSheets(),
           userRepo.listUserExcerpts(),
           userRepo.listUserLeadSheets(),
+          userRepo.listProfiles(),
+          userRepo.getActiveProfileId(),
           userRepo.getProfile(),
           userRepo.getSkillStats(),
           userRepo.getSettings(),
@@ -446,6 +461,8 @@ export function usePracticeSession() {
         setCorpusLabel(loadedLabel);
         setAllExcerpts(summaries);
         setAllLeadSheets(leadSheets);
+        setProfiles(allProfiles);
+        setActiveProfileId(curProfileId);
         setSeenExcerptIds(Object.keys(seenMap));
         setPlaySummaries(playSum);
         setLeadSheetPlaySummaries(lsPlaySum);
@@ -475,6 +492,7 @@ export function usePracticeSession() {
       unsubNative();
       unsubNativeDevices();
       unsubBleDevices();
+      unsubBleStatus();
       unsubMidiLog();
       unsubWeb();
       unsubMock();
@@ -782,12 +800,98 @@ export function usePracticeSession() {
     await userRepoRef.current?.saveSettings(next);
   }, []);
 
-  const resetCalibration = useCallback(async (startingRating = 1000) => {
+  const reloadActiveProfileState = useCallback(async () => {
     const userRepo = userRepoRef.current;
     if (!userRepo) return;
-    const nextProfile = await userRepo.resetCalibration(startingRating);
+    stopTimersAndSession();
+    setNoteGrades({});
+    setLastResult(null);
+    setPreloadedNext(null);
+    setTempoOverrideBpm(null);
+
+    const [
+      allProfiles,
+      curId,
+      nextProfile,
+      nextSkills,
+      nextRecents,
+      nextSeenMap,
+      nextPlaySum,
+      nextLsPlaySum,
+    ] = await Promise.all([
+      userRepo.listProfiles(),
+      userRepo.getActiveProfileId(),
+      userRepo.getProfile(),
+      userRepo.getSkillStats(),
+      userRepo.getRecentAttempts(30),
+      userRepo.getSeenExcerptTimestamps(),
+      userRepo.getExcerptPlaySummaries(),
+      userRepo.getLeadSheetPlaySummaries(),
+    ]);
+
+    setProfiles(allProfiles);
+    setActiveProfileId(curId);
     setProfile(nextProfile);
+    setSkills(nextSkills);
+    setRecentAttempts(nextRecents);
+    setSeenExcerptIds(Object.keys(nextSeenMap));
+    setPlaySummaries(nextPlaySum);
+    setLeadSheetPlaySummaries(nextLsPlaySum);
+
+    const nextItem = await pickNextExcerpt(nextProfile, nextSkills, settingsRef.current);
+    if (nextItem) {
+      setActiveExcerpt(nextItem.detail);
+      setSelectionDecision(nextItem.decision);
+    }
+    setPhase('PREVIEW');
+  }, [pickNextExcerpt, stopTimersAndSession]);
+
+  const switchProfile = useCallback(
+    async (profileId: number) => {
+      const userRepo = userRepoRef.current;
+      if (!userRepo) return;
+      await userRepo.switchProfile(profileId);
+      await reloadActiveProfileState();
+    },
+    [reloadActiveProfileState],
+  );
+
+  const createProfile = useCallback(
+    async (name: string, startingRating = 1000) => {
+      const userRepo = userRepoRef.current;
+      if (!userRepo) return;
+      await userRepo.createProfile(name, startingRating);
+      await reloadActiveProfileState();
+    },
+    [reloadActiveProfileState],
+  );
+
+  const renameProfile = useCallback(async (profileId: number, name: string) => {
+    const userRepo = userRepoRef.current;
+    if (!userRepo) return;
+    await userRepo.renameProfile(profileId, name);
+    setProfiles(await userRepo.listProfiles());
   }, []);
+
+  const deleteProfile = useCallback(
+    async (profileId: number) => {
+      const userRepo = userRepoRef.current;
+      if (!userRepo) return;
+      await userRepo.deleteProfile(profileId);
+      await reloadActiveProfileState();
+    },
+    [reloadActiveProfileState],
+  );
+
+  const resetCalibration = useCallback(
+    async (startingRating = 1000) => {
+      const userRepo = userRepoRef.current;
+      if (!userRepo) return;
+      await userRepo.resetCalibration(startingRating);
+      await reloadActiveProfileState();
+    },
+    [reloadActiveProfileState],
+  );
 
   const connectMidi = useCallback(async (): Promise<string> => {
     if (isNativeIos()) {
@@ -934,6 +1038,22 @@ export function usePracticeSession() {
       return `Forgot ${name ?? 'piano'}. Tap "+ Pair New Piano" anytime to re-pair.`;
     } catch (err: unknown) {
       return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
+  const resetBluetoothMidi = useCallback(async (): Promise<string> => {
+    if (!isNativeIos() || !nativeMidiRef.current) {
+      return 'Bluetooth MIDI reset is available on iPadOS.';
+    }
+    try {
+      const res = await nativeMidiRef.current.resetBluetoothMidi();
+      setMidiDevices(res.devices);
+      setBlePeripherals(res.peripherals);
+      return `Bluetooth & MIDI reset complete (BT state: ${res.bluetoothState}).`;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBleStatus({ level: 'error', message: `Reset failed: ${msg}` });
+      return msg;
     }
   }, []);
 
@@ -1093,6 +1213,10 @@ export function usePracticeSession() {
     playSummaries,
     allLeadSheets,
     leadSheetPlaySummaries,
+    profiles,
+    activeProfileId,
+    activeProfileName:
+      profiles.find((p) => p.profileId === activeProfileId)?.name ?? 'Player 1',
     profile,
     userGrade,
     skills,
@@ -1109,6 +1233,7 @@ export function usePracticeSession() {
     wrongPitchFlash,
     midiDevices,
     blePeripherals,
+    bleStatus,
     midiDiagnostics,
     midiLogs,
     lastPlayedNote,
@@ -1127,6 +1252,10 @@ export function usePracticeSession() {
     runSimulatedRatedAttempt,
     playNextWaitChord,
     updateSettings,
+    switchProfile,
+    createProfile,
+    renameProfile,
+    deleteProfile,
     resetCalibration,
     connectMidi,
     pairNewPiano,
@@ -1136,6 +1265,7 @@ export function usePracticeSession() {
     connectBlePeripheral,
     disconnectBlePeripheral,
     forgetBlePeripheral,
+    resetBluetoothMidi,
     clearMidiLogs,
     loadLeadSheetDetail,
     saveLeadSheetResult,

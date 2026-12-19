@@ -1,4 +1,4 @@
-import type { AttemptRecord } from '../adapters/db/userDb';
+import type { AttemptRecord, UserProfileSummary } from '../adapters/db/userDb';
 import type { EngineInfo, GradeDisplay, SkillStat, UserProfile } from '../adapters/engine';
 import type { MidiDeviceInfo } from '../adapters/midi/types';
 import { SKILL_LABELS } from '../components/StatsModal';
@@ -6,6 +6,9 @@ import { SKILL_LABELS } from '../components/StatsModal';
 export interface HomeScreenProps {
   engineInfo: EngineInfo | null;
   error: string | null;
+  profiles: UserProfileSummary[];
+  activeProfileId: number;
+  activeProfileName: string;
   profile: UserProfile;
   userGrade: GradeDisplay | null;
   skills: SkillStat[];
@@ -17,6 +20,7 @@ export interface HomeScreenProps {
   unseenInBandCount: number;
   targetWeaknesses: boolean;
   ready: boolean;
+  onSwitchProfile: (profileId: number) => void;
   onStartPractice: () => void;
   onOpenLibrary: () => void;
   onOpenChordReading: () => void;
@@ -27,6 +31,9 @@ export interface HomeScreenProps {
 export function HomeScreen({
   engineInfo,
   error,
+  profiles,
+  activeProfileId,
+  activeProfileName,
   profile,
   userGrade,
   skills,
@@ -38,6 +45,7 @@ export function HomeScreen({
   unseenInBandCount,
   targetWeaknesses,
   ready,
+  onSwitchProfile,
   onStartPractice,
   onOpenLibrary,
   onOpenChordReading,
@@ -72,14 +80,43 @@ export function HomeScreen({
           </span>
         </div>
 
-        <button
-          type="button"
-          className={`pill pill-button ${connectedPiano ? 'pill-connected' : 'pill-disconnected'}`}
-          data-testid="piano-status-pill"
-          onClick={onOpenSettings}
-        >
-          {connectedPiano ? `● ${connectedPiano.name}` : '○ Connect Piano'}
-        </button>
+        <div className="top-bar-right">
+          {profiles.length > 1 ? (
+            <label className="transpose-picker" data-testid="home-profile-switcher">
+              <span>Player:</span>
+              <select
+                aria-label="Active player profile"
+                data-testid="home-profile-select"
+                value={activeProfileId}
+                onChange={(e) => onSwitchProfile(Number(e.target.value))}
+              >
+                {profiles.map((p) => (
+                  <option key={p.profileId} value={p.profileId}>
+                    {p.name} ({Math.round(p.rating)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <button
+              type="button"
+              className="pill pill-button pill-disconnected"
+              data-testid="home-profile-pill"
+              title="Switch or add local player profiles"
+              onClick={onOpenSettings}
+            >
+              Player: {activeProfileName}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`pill pill-button ${connectedPiano ? 'pill-connected' : 'pill-disconnected'}`}
+            data-testid="piano-status-pill"
+            onClick={onOpenSettings}
+          >
+            {connectedPiano ? `● ${connectedPiano.name}` : '○ Connect Piano'}
+          </button>
+        </div>
       </header>
 
       <main className="home-main">

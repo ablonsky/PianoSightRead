@@ -74,6 +74,26 @@ CREATE TABLE IF NOT EXISTS lead_sheet_attempts (
 
 CREATE INDEX IF NOT EXISTS idx_ls_attempts_id ON lead_sheet_attempts(lead_sheet_id);
 
+CREATE TABLE IF NOT EXISTS profiles (
+    profile_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    rating REAL NOT NULL DEFAULT 1000.0,
+    rating_rd REAL NOT NULL DEFAULT 350.0,
+    rating_vol REAL NOT NULL DEFAULT 0.06,
+    attempts_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profile_skill_stats (
+    profile_id INTEGER NOT NULL,
+    skill_tag TEXT NOT NULL,
+    ema_accuracy REAL NOT NULL DEFAULT 0.85,
+    sample_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, skill_tag)
+);
+
 CREATE TABLE IF NOT EXISTS user_excerpts (
     excerpt_id TEXT PRIMARY KEY,
     work_id TEXT NOT NULL,
@@ -184,7 +204,21 @@ export interface SaveAttemptInput {
   playedAtMs?: number;
 }
 
+export interface UserProfileSummary {
+  profileId: number;
+  name: string;
+  rating: number;
+  ratingRd: number;
+  attemptsCount: number;
+}
+
 export interface UserRepo {
+  listProfiles(): Promise<UserProfileSummary[]>;
+  getActiveProfileId(): Promise<number>;
+  switchProfile(profileId: number): Promise<void>;
+  createProfile(name: string, startingRating?: number): Promise<UserProfileSummary>;
+  renameProfile(profileId: number, name: string): Promise<void>;
+  deleteProfile(profileId: number): Promise<void>;
   getProfile(): Promise<UserProfile>;
   getSkillStats(): Promise<SkillStat[]>;
   getSettings(): Promise<UserSettings>;
@@ -239,13 +273,113 @@ function base64ToUint8(b64: string): Uint8Array {
 class WebSqlUserRepo implements UserRepo {
   private readonly db: Database;
   private readonly persistToStorage: boolean;
+  private activeProfileId = 1;
 
   constructor(db: Database, persistToStorage: boolean) {
     this.db = db;
     this.persistToStorage = persistToStorage;
     this.db.exec(USER_SCHEMA_SQL);
     this.ensureDefaultProfile();
+    this.migrateMultiProfileSchema();
     this.flush();
+  }
+
+  private tableHasColumn(table: string, col: string): boolean {
+    const stmt = this.db.prepare(`PRAGMA table_info(${table})`);
+    try {
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        if (String(row.name) === col) return true;
+      }
+      return false;
+    } finally {
+      stmt.free();
+    }
+  }
+
+  private migrateMultiProfileSchema(): void {
+    if (!this.tableHasColumn('attempts', 'profile_id')) {
+      this.db.run('ALTER TABLE attempts ADD COLUMN profile_id INTEGER NOT NULL DEFAULT 1');
+    }
+    if (!this.tableHasColumn('lead_sheet_attempts', 'profile_id')) {
+      this.db.run(
+        'ALTER TABLE lead_sheet_attempts ADD COLUMN profile_id INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+
+    // Seed profiles table from legacy single user_profile row on first migration
+    const countStmt = this.db.prepare('SELECT COUNT(*) AS cnt FROM profiles');
+    let profileCount = 0;
+    try {
+      if (countStmt.step()) {
+        profileCount = Number(countStmt.getAsObject().cnt);
+      }
+    } finally {
+      countStmt.free();
+    }
+
+    if (profileCount === 0) {
+      const legacyStmt = this.db.prepare(
+        'SELECT rating, rating_rd, rating_vol, attempts_count, updated_at FROM user_profile WHERE profile_id = 1',
+      );
+      let rating = 1000.0;
+      let rd = 350.0;
+      let vol = 0.06;
+      let attempts = 0;
+      let updatedAt = new Date().toISOString();
+      try {
+        if (legacyStmt.step()) {
+          const r = legacyStmt.getAsObject();
+          rating = Number(r.rating);
+          rd = Number(r.rating_rd);
+          vol = Number(r.rating_vol);
+          attempts = Number(r.attempts_count);
+          updatedAt = String(r.updated_at || updatedAt);
+        }
+      } finally {
+        legacyStmt.free();
+      }
+      this.db.run(
+        `INSERT INTO profiles (profile_id, name, rating, rating_rd, rating_vol, attempts_count, created_at, updated_at)
+         VALUES (1, 'Player 1', ?, ?, ?, ?, ?, ?)`,
+        [rating, rd, vol, attempts, updatedAt, updatedAt],
+      );
+
+      // Copy legacy skill_stats into profile_skill_stats for Profile #1
+      this.db.run(
+        `INSERT OR IGNORE INTO profile_skill_stats (profile_id, skill_tag, ema_accuracy, sample_count, updated_at)
+         SELECT 1, skill_tag, ema_accuracy, sample_count, updated_at FROM skill_stats`,
+      );
+    }
+
+    // Restore saved active_profile_id if still valid, else fall back to first existing profile
+    const activeStmt = this.db.prepare("SELECT value FROM settings WHERE key = 'active_profile_id'");
+    let savedId: number | null = null;
+    try {
+      if (activeStmt.step()) {
+        const parsed = Number.parseInt(String(activeStmt.getAsObject().value), 10);
+        if (Number.isFinite(parsed) && parsed > 0) savedId = parsed;
+      }
+    } finally {
+      activeStmt.free();
+    }
+
+    const firstStmt = this.db.prepare('SELECT profile_id FROM profiles ORDER BY profile_id ASC');
+    const validIds: number[] = [];
+    try {
+      while (firstStmt.step()) {
+        validIds.push(Number(firstStmt.getAsObject().profile_id));
+      }
+    } finally {
+      firstStmt.free();
+    }
+
+    this.activeProfileId =
+      savedId !== null && validIds.includes(savedId) ? savedId : (validIds[0] ?? 1);
+    this.db.run(
+      "INSERT INTO settings (key, value) VALUES ('active_profile_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      [String(this.activeProfileId)],
+    );
   }
 
   private ensureDefaultProfile(): void {
@@ -281,19 +415,137 @@ class WebSqlUserRepo implements UserRepo {
     }
   }
 
+  async listProfiles(): Promise<UserProfileSummary[]> {
+    const stmt = this.db.prepare(
+      'SELECT profile_id, name, rating, rating_rd, attempts_count FROM profiles ORDER BY profile_id ASC',
+    );
+    const out: UserProfileSummary[] = [];
+    try {
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        out.push({
+          profileId: Number(row.profile_id),
+          name: String(row.name),
+          rating: Number(row.rating),
+          ratingRd: Number(row.rating_rd),
+          attemptsCount: Number(row.attempts_count),
+        });
+      }
+    } finally {
+      stmt.free();
+    }
+    return out;
+  }
+
+  async getActiveProfileId(): Promise<number> {
+    return this.activeProfileId;
+  }
+
+  async switchProfile(profileId: number): Promise<void> {
+    const stmt = this.db.prepare('SELECT profile_id FROM profiles WHERE profile_id = ?');
+    let exists = false;
+    try {
+      stmt.bind([profileId]);
+      exists = stmt.step();
+    } finally {
+      stmt.free();
+    }
+    if (!exists) {
+      throw new Error(`Profile #${profileId} does not exist.`);
+    }
+    this.activeProfileId = profileId;
+    this.db.run(
+      "INSERT INTO settings (key, value) VALUES ('active_profile_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      [String(profileId)],
+    );
+    this.flush();
+  }
+
+  async createProfile(name: string, startingRating = 1000.0): Promise<UserProfileSummary> {
+    const cleanName = name.trim().slice(0, 32);
+    if (!cleanName) {
+      throw new Error('Please enter a profile name.');
+    }
+    const nowIso = new Date().toISOString();
+    this.db.run(
+      `INSERT INTO profiles (name, rating, rating_rd, rating_vol, attempts_count, created_at, updated_at)
+       VALUES (?, ?, 350.0, 0.06, 0, ?, ?)`,
+      [cleanName, startingRating, nowIso, nowIso],
+    );
+    const idStmt = this.db.prepare('SELECT last_insert_rowid() AS id');
+    let newId = 1;
+    try {
+      if (idStmt.step()) {
+        newId = Number(idStmt.getAsObject().id);
+      }
+    } finally {
+      idStmt.free();
+    }
+    this.activeProfileId = newId;
+    this.db.run(
+      "INSERT INTO settings (key, value) VALUES ('active_profile_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      [String(newId)],
+    );
+    this.flush();
+    return {
+      profileId: newId,
+      name: cleanName,
+      rating: startingRating,
+      ratingRd: 350.0,
+      attemptsCount: 0,
+    };
+  }
+
+  async renameProfile(profileId: number, name: string): Promise<void> {
+    const cleanName = name.trim().slice(0, 32);
+    if (!cleanName) {
+      throw new Error('Profile name cannot be empty.');
+    }
+    this.db.run('UPDATE profiles SET name = ?, updated_at = ? WHERE profile_id = ?', [
+      cleanName,
+      new Date().toISOString(),
+      profileId,
+    ]);
+    this.flush();
+  }
+
+  async deleteProfile(profileId: number): Promise<void> {
+    const profiles = await this.listProfiles();
+    if (profiles.length <= 1) {
+      throw new Error('Cannot delete the only remaining profile.');
+    }
+    this.db.run('DELETE FROM profile_skill_stats WHERE profile_id = ?', [profileId]);
+    this.db.run('DELETE FROM attempts WHERE profile_id = ?', [profileId]);
+    this.db.run('DELETE FROM lead_sheet_attempts WHERE profile_id = ?', [profileId]);
+    this.db.run('DELETE FROM profiles WHERE profile_id = ?', [profileId]);
+
+    if (this.activeProfileId === profileId) {
+      const remaining = profiles.find((p) => p.profileId !== profileId);
+      this.activeProfileId = remaining?.profileId ?? 1;
+      this.db.run(
+        "INSERT INTO settings (key, value) VALUES ('active_profile_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [String(this.activeProfileId)],
+      );
+    }
+    this.flush();
+  }
+
   async getProfile(): Promise<UserProfile> {
     const stmt = this.db.prepare(
-      'SELECT rating, rating_rd, rating_vol, attempts_count FROM user_profile WHERE profile_id = 1',
+      'SELECT rating, rating_rd, rating_vol, attempts_count FROM profiles WHERE profile_id = ?',
     );
     try {
-      stmt.step();
-      const row = stmt.getAsObject();
-      return {
-        rating: Number(row.rating),
-        rating_rd: Number(row.rating_rd),
-        rating_vol: Number(row.rating_vol),
-        attempts_count: Number(row.attempts_count),
-      };
+      stmt.bind([this.activeProfileId]);
+      if (stmt.step()) {
+        const row = stmt.getAsObject();
+        return {
+          rating: Number(row.rating),
+          rating_rd: Number(row.rating_rd),
+          rating_vol: Number(row.rating_vol),
+          attempts_count: Number(row.attempts_count),
+        };
+      }
+      return { rating: 1000.0, rating_rd: 350.0, rating_vol: 0.06, attempts_count: 0 };
     } finally {
       stmt.free();
     }
@@ -301,10 +553,11 @@ class WebSqlUserRepo implements UserRepo {
 
   async getSkillStats(): Promise<SkillStat[]> {
     const stmt = this.db.prepare(
-      'SELECT skill_tag, ema_accuracy, sample_count FROM skill_stats ORDER BY skill_tag ASC',
+      'SELECT skill_tag, ema_accuracy, sample_count FROM profile_skill_stats WHERE profile_id = ? ORDER BY skill_tag ASC',
     );
     const out: SkillStat[] = [];
     try {
+      stmt.bind([this.activeProfileId]);
       while (stmt.step()) {
         const row = stmt.getAsObject();
         out.push({
@@ -377,12 +630,13 @@ class WebSqlUserRepo implements UserRepo {
 
     this.db.run(
       `INSERT INTO attempts (
-        excerpt_id, work_id, title, composer, key_fifths, mode,
+        profile_id, excerpt_id, work_id, title, composer, key_fifths, mode,
         played_at, played_at_ms, bpm_used,
         pitch_accuracy, rhythm_accuracy, composite_score,
         rating_before, rating_after, summary_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        this.activeProfileId,
         result.excerpt_id,
         workId,
         title,
@@ -409,21 +663,21 @@ class WebSqlUserRepo implements UserRepo {
     if (result.mode === 'rated_tempo') {
       const p = result.updated_profile;
       this.db.run(
-        `UPDATE user_profile
+        `UPDATE profiles
          SET rating = ?, rating_rd = ?, rating_vol = ?, attempts_count = ?, updated_at = ?
-         WHERE profile_id = 1`,
-        [p.rating, p.rating_rd, p.rating_vol, p.attempts_count, nowIso],
+         WHERE profile_id = ?`,
+        [p.rating, p.rating_rd, p.rating_vol, p.attempts_count, nowIso, this.activeProfileId],
       );
 
       for (const stat of result.updated_skills) {
         this.db.run(
-          `INSERT INTO skill_stats (skill_tag, ema_accuracy, sample_count, updated_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(skill_tag) DO UPDATE SET
+          `INSERT INTO profile_skill_stats (profile_id, skill_tag, ema_accuracy, sample_count, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(profile_id, skill_tag) DO UPDATE SET
              ema_accuracy = excluded.ema_accuracy,
              sample_count = excluded.sample_count,
              updated_at = excluded.updated_at`,
-          [stat.skill_tag, stat.ema_accuracy, stat.sample_count, nowIso],
+          [this.activeProfileId, stat.skill_tag, stat.ema_accuracy, stat.sample_count, nowIso],
         );
       }
     }
@@ -433,10 +687,11 @@ class WebSqlUserRepo implements UserRepo {
 
   async getSeenExcerptTimestamps(): Promise<Record<string, number>> {
     const stmt = this.db.prepare(
-      'SELECT excerpt_id, MAX(played_at_ms) AS last_ms FROM attempts GROUP BY excerpt_id',
+      'SELECT excerpt_id, MAX(played_at_ms) AS last_ms FROM attempts WHERE profile_id = ? GROUP BY excerpt_id',
     );
     const out: Record<string, number> = {};
     try {
+      stmt.bind([this.activeProfileId]);
       while (stmt.step()) {
         const row = stmt.getAsObject();
         out[String(row.excerpt_id)] = Number(row.last_ms);
@@ -454,10 +709,12 @@ class WebSqlUserRepo implements UserRepo {
               MAX(composite_score) AS best_score,
               MAX(played_at_ms) AS last_ms
        FROM attempts
+       WHERE profile_id = ?
        GROUP BY excerpt_id`,
     );
     const out: Record<string, ExcerptPlaySummary> = {};
     try {
+      stmt.bind([this.activeProfileId]);
       while (stmt.step()) {
         const row = stmt.getAsObject();
         const id = String(row.excerpt_id);
@@ -479,10 +736,11 @@ class WebSqlUserRepo implements UserRepo {
     const nowIso = new Date(nowMs).toISOString();
     this.db.run(
       `INSERT INTO lead_sheet_attempts (
-        lead_sheet_id, title, composer, played_at, played_at_ms,
+        profile_id, lead_sheet_id, title, composer, played_at, played_at_ms,
         transpose_semitones, melody_accuracy, chord_accuracy, composite_score
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        this.activeProfileId,
         input.leadSheetId,
         input.title,
         input.composer,
@@ -504,10 +762,12 @@ class WebSqlUserRepo implements UserRepo {
               MAX(composite_score) AS best_score,
               MAX(played_at_ms) AS last_ms
        FROM lead_sheet_attempts
+       WHERE profile_id = ?
        GROUP BY lead_sheet_id`,
     );
     const out: Record<string, LeadSheetPlaySummary> = {};
     try {
+      stmt.bind([this.activeProfileId]);
       while (stmt.step()) {
         const row = stmt.getAsObject();
         const id = String(row.lead_sheet_id);
@@ -530,12 +790,13 @@ class WebSqlUserRepo implements UserRepo {
               played_at, played_at_ms, bpm_used, pitch_accuracy, rhythm_accuracy,
               composite_score, rating_before, rating_after
        FROM attempts
+       WHERE profile_id = ?
        ORDER BY attempt_id DESC
        LIMIT ?`,
     );
     const out: AttemptRecord[] = [];
     try {
-      stmt.bind([limit]);
+      stmt.bind([this.activeProfileId, limit]);
       while (stmt.step()) {
         const row = stmt.getAsObject();
         out.push({
@@ -565,10 +826,10 @@ class WebSqlUserRepo implements UserRepo {
   async resetCalibration(startingRating = 1000.0): Promise<UserProfile> {
     const nowIso = new Date().toISOString();
     this.db.run(
-      `UPDATE user_profile
+      `UPDATE profiles
        SET rating = ?, rating_rd = 350.0, rating_vol = 0.06, attempts_count = 0, updated_at = ?
-       WHERE profile_id = 1`,
-      [startingRating, nowIso],
+       WHERE profile_id = ?`,
+      [startingRating, nowIso, this.activeProfileId],
     );
     this.flush();
     return this.getProfile();

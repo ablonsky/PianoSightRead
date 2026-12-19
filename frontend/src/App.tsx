@@ -138,6 +138,9 @@ export function App() {
         <HomeScreen
           engineInfo={ps.engineInfo}
           error={ps.error}
+          profiles={ps.profiles}
+          activeProfileId={ps.activeProfileId}
+          activeProfileName={ps.activeProfileName}
           profile={ps.profile}
           userGrade={ps.userGrade}
           skills={ps.skills}
@@ -149,6 +152,7 @@ export function App() {
           unseenInBandCount={ps.unseenInBandCount}
           targetWeaknesses={ps.settings.targetWeaknesses}
           ready={ps.phase !== 'LOADING' && ps.activeExcerpt !== null}
+          onSwitchProfile={(id) => void ps.switchProfile(id)}
           onStartPractice={handleStartAdaptivePractice}
           onOpenLibrary={handleOpenLibrary}
           onOpenChordReading={handleOpenChordReading}
@@ -526,13 +530,20 @@ export function App() {
 
       {showSettings && (
         <SettingsModal
+          profiles={ps.profiles}
+          activeProfileId={ps.activeProfileId}
           settings={ps.settings}
           midiDevices={ps.midiDevices}
           blePeripherals={ps.blePeripherals}
+          bleStatus={ps.bleStatus}
           midiDiagnostics={ps.midiDiagnostics}
           midiLogs={ps.midiLogs}
           lastPlayedNote={ps.lastPlayedNote}
           onUpdateSettings={(patch) => void ps.updateSettings(patch)}
+          onSwitchProfile={ps.switchProfile}
+          onCreateProfile={ps.createProfile}
+          onRenameProfile={ps.renameProfile}
+          onDeleteProfile={ps.deleteProfile}
           onConnectMidi={ps.connectMidi}
           onPairNewPiano={ps.pairNewPiano}
           onOpenApplePicker={ps.openAppleMidiPicker}
@@ -541,6 +552,7 @@ export function App() {
           onConnectBlePeripheral={ps.connectBlePeripheral}
           onDisconnectBlePeripheral={ps.disconnectBlePeripheral}
           onForgetBlePeripheral={ps.forgetBlePeripheral}
+          onResetBluetoothMidi={ps.resetBluetoothMidi}
           onClearLogs={ps.clearMidiLogs}
           onResetCalibration={(r) => void ps.resetCalibration(r)}
           onClose={() => setShowSettings(false)}

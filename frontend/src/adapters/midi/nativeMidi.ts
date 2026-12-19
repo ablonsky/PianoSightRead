@@ -2,13 +2,14 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import {
   CoreMidi,
   type BleMidiPeripheralInfo,
+  type BleStatusEvent,
   type CoreMidiDiagnostics,
 } from 'capacitor-core-midi';
 import { decodeBleMidiPacket, decodeMidiPacket } from '../engine';
 import { isNativeIos } from '../platform';
 import type { MidiDeviceInfo, MidiEventListener, MidiTransport } from './types';
 
-export type { BleMidiPeripheralInfo, CoreMidiDiagnostics };
+export type { BleMidiPeripheralInfo, BleStatusEvent, CoreMidiDiagnostics };
 
 /**
  * Native iPadOS CoreMIDI + Bluetooth MIDI transport backed by our Swift CoreMidiPlugin.
@@ -20,6 +21,7 @@ export class NativeCoreMidiTransport implements MidiTransport {
   private listeners = new Set<MidiEventListener>();
   private deviceListeners = new Set<(devices: MidiDeviceInfo[]) => void>();
   private bleDeviceListeners = new Set<(peripherals: BleMidiPeripheralInfo[]) => void>();
+  private bleStatusListeners = new Set<(status: BleStatusEvent) => void>();
   private logListeners = new Set<(line: string) => void>();
   private devices: MidiDeviceInfo[] = [];
   private blePeripherals: BleMidiPeripheralInfo[] = [];
@@ -89,7 +91,20 @@ export class NativeCoreMidiTransport implements MidiTransport {
         }
       });
 
-      this.handles.push(packetHandle, blePacketHandle, devicesHandle, bleDevicesHandle, logHandle);
+      const statusHandle = await CoreMidi.addListener('bleStatus', (payload) => {
+        for (const cb of this.bleStatusListeners) {
+          cb(payload);
+        }
+      });
+
+      this.handles.push(
+        packetHandle,
+        blePacketHandle,
+        devicesHandle,
+        bleDevicesHandle,
+        logHandle,
+        statusHandle,
+      );
       this.connected = true;
     }
 
@@ -166,6 +181,34 @@ export class NativeCoreMidiTransport implements MidiTransport {
     return res.peripherals;
   }
 
+  async resetBluetoothMidi(): Promise<{
+    bluetoothState: string;
+    devices: MidiDeviceInfo[];
+    peripherals: BleMidiPeripheralInfo[];
+  }> {
+    if (!this.connected) {
+      await this.connect();
+    }
+    const res = await CoreMidi.resetBluetoothMidi();
+    this.devices = res.devices.map((d) => ({
+      id: d.id,
+      name: d.offline ? `${d.name} (offline)` : d.name,
+      source: 'core_midi',
+    }));
+    this.blePeripherals = res.peripherals;
+    for (const cb of this.deviceListeners) {
+      cb(this.devices);
+    }
+    for (const cb of this.bleDeviceListeners) {
+      cb(this.blePeripherals);
+    }
+    return {
+      bluetoothState: res.bluetoothState,
+      devices: this.devices,
+      peripherals: this.blePeripherals,
+    };
+  }
+
   async clearLogs(): Promise<void> {
     if (!this.isSupported()) return;
     await CoreMidi.clearLogs();
@@ -206,6 +249,13 @@ export class NativeCoreMidiTransport implements MidiTransport {
     this.bleDeviceListeners.add(listener);
     return () => {
       this.bleDeviceListeners.delete(listener);
+    };
+  }
+
+  onBleStatus(listener: (status: BleStatusEvent) => void): () => void {
+    this.bleStatusListeners.add(listener);
+    return () => {
+      this.bleStatusListeners.delete(listener);
     };
   }
 
