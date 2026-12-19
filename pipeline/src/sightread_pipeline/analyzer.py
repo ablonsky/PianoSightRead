@@ -175,7 +175,14 @@ def analyze_excerpt(excerpt: stream.Score) -> ExcerptAnalysis:
     # staves (e.g. 4-part SATB church hymns/chorales) get an explicit polyphony reading penalty.
     both_hands_simultaneous = len(shared_onsets) > 0
     two_hand_bonus = 65.0 if both_hands_simultaneous else 0.0
-    effective_independence = hand_independence if both_hands_simultaneous else 0.0
+    lh_onsets_per_bar = len(lh_onsets) / measure_count
+    lh_off_rh_rate = len(lh_onsets - rh_onsets) / measure_count
+    # Sustained LH accompaniment (<= 2.2 onsets/bar landing mostly with RH) is much simpler
+    # than independent contrapuntal or off-beat LH rhythms, so don't over-penalize it.
+    if both_hands_simultaneous and lh_onsets_per_bar <= 2.2 and lh_off_rh_rate <= 0.5:
+        effective_independence = hand_independence * 0.35
+    else:
+        effective_independence = hand_independence if both_hands_simultaneous else 0.0
     multi_voice_penalty = 115.0 * len(multi_voice_staves)
 
     raw_score = (

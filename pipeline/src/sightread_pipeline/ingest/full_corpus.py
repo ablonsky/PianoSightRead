@@ -50,6 +50,7 @@ DEFAULT_DACAPO_PATH = PIPELINE_ROOT / "config" / "dacapo_beginner.json"
 DEFAULT_REXIANO_PATH = PIPELINE_ROOT / "config" / "rexiano_beginner.json"
 DEFAULT_PDMX_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_grade1_3_pack.zip"
 DEFAULT_PDMX_POPULAR_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_popular_grade1_3_pack.zip"
+DEFAULT_PDMX_SIMPLE_LH_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_simple_lh_grade1_2_pack.zip"
 DEFAULT_PDMX_LEADSHEETS_PACK_PATH = PIPELINE_ROOT / "data" / "pdmx_leadsheets_pack.zip"
 DEFAULT_CHRISTMAS_PATH = PIPELINE_ROOT / "config" / "christmas_carols.json"
 DEFAULT_ANCHORS_PATH = PIPELINE_ROOT / "config" / "calibration_anchors.json"
@@ -235,6 +236,7 @@ def build_full_corpus(
     rexiano_path: Path = DEFAULT_REXIANO_PATH,
     pdmx_pack_path: Path = DEFAULT_PDMX_PACK_PATH,
     pdmx_popular_pack_path: Path = DEFAULT_PDMX_POPULAR_PACK_PATH,
+    pdmx_simple_lh_pack_path: Path = DEFAULT_PDMX_SIMPLE_LH_PACK_PATH,
     pdmx_leadsheets_pack_path: Path = DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
     christmas_path: Path = DEFAULT_CHRISTMAS_PATH,
     anchors_path: Path = DEFAULT_ANCHORS_PATH,
@@ -252,10 +254,10 @@ def build_full_corpus(
     duplicates_skipped = 0
     rejections: list[tuple[str, str]] = []
 
-    # Generous capacity for Grades 1-3 (two-hand beginner, PDMX, popular classics, Türk, Beyer, Schumann & Christmas)
+    # Generous capacity for Grades 1-3 (two-hand beginner, simple-LH accompaniment, PDMX, popular classics, Türk, Beyer, Schumann & Christmas)
     grade_caps: dict[int, int] = {
-        1: 500,
-        2: 600,
+        1: 700,
+        2: 800,
         3: 600,
         4: 130,
         5: 55,
@@ -350,7 +352,7 @@ def build_full_corpus(
                 excerpts.extend(exs)
 
     # 1c. Curated Public Domain Grade 1-3 two-hand piano packs harvested from PDMX (parallel offline zips)
-    for pack_path in (pdmx_pack_path, pdmx_popular_pack_path):
+    for pack_path in (pdmx_pack_path, pdmx_popular_pack_path, pdmx_simple_lh_pack_path):
         if pack_path.exists():
             pdmx_records, pdmx_rej = collect_pdmx_pack_records(
                 pack_path,

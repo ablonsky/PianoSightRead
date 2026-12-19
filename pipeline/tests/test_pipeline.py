@@ -8,7 +8,7 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
-from music21 import clef, corpus, expressions, key, meter, note, stream, tie
+from music21 import clef, corpus, expressions, key, meter, note, stream, tempo, tie
 
 from sightread_pipeline.analyzer import analyze_excerpt
 from sightread_pipeline.calibrator import format_qa_markdown, validate_calibration_anchors
@@ -25,6 +25,7 @@ from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
     DEFAULT_PDMX_PACK_PATH,
     DEFAULT_PDMX_POPULAR_PACK_PATH,
+    DEFAULT_PDMX_SIMPLE_LH_PACK_PATH,
     DEFAULT_REXIANO_PATH,
     _normalize_lead_sheet_title_key,
 )
@@ -280,9 +281,12 @@ def test_clean_strips_cheat_sheet_text_expressions() -> None:
     first_m = next(iter(raw.parts[0].getElementsByClass(stream.Measure)))
     first_m.insert(0.0, expressions.TextExpression("C"))
     first_m.insert(1.0, expressions.TextExpression("D"))
+    first_m.insert(2.0, tempo.MetronomeMark(number=108))
     grand = normalize_to_grand_staff(raw)
     remaining_words = list(grand.recurse().getElementsByClass(expressions.TextExpression))
+    remaining_tempos = list(grand.recurse().getElementsByClass(tempo.TempoIndication))
     assert remaining_words == []
+    assert remaining_tempos == []
 
 
 def test_phrase_aware_slicer_prefers_12_bar_phrases_and_avoids_pickups() -> None:
@@ -423,6 +427,12 @@ def test_pdmx_leadsheets_pack_loads_christmas_and_broadway() -> None:
 def test_pdmx_popular_grade1_3_pack_loads_cleanly() -> None:
     specs = load_pdmx_pack_specs(DEFAULT_PDMX_POPULAR_PACK_PATH, strict_us_pd=True)
     assert len(specs) >= 20
+    assert all(s.us_public_domain_safe and not s.license_conflict for s in specs)
+
+
+def test_pdmx_simple_lh_grade1_2_pack_loads_cleanly() -> None:
+    specs = load_pdmx_pack_specs(DEFAULT_PDMX_SIMPLE_LH_PACK_PATH, strict_us_pd=True)
+    assert len(specs) >= 15
     assert all(s.us_public_domain_safe and not s.license_conflict for s in specs)
 
 

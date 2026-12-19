@@ -4,7 +4,19 @@ from __future__ import annotations
 
 import copy
 
-from music21 import chord, clef, expressions, harmony, instrument, layout, meter, note, stream
+from music21 import (
+    chord,
+    clef,
+    expressions,
+    harmony,
+    instrument,
+    layout,
+    meter,
+    note,
+    stream,
+    tempo,
+    text,
+)
 
 MIN_PIANO_MIDI = 21  # A0
 MAX_PIANO_MIDI = 108  # C8
@@ -144,7 +156,7 @@ def _normalize_single_line_to_grand_staff(
 
 
 def _sanitize_part_elements(part: stream.Part) -> None:
-    """Remove grace notes, vocal lyrics, cheat-sheet TextExpressions, and stray chord symbols."""
+    """Remove grace notes, vocal lyrics, cheat-sheet TextExpressions, stray BPM marks, and chord symbols."""
     for container in [part, *part.recurse().getElementsByClass((stream.Measure, stream.Voice))]:
         for el in list(container.notes):
             if el.duration.isGrace or float(el.duration.quarterLength) <= 0.0:
@@ -153,6 +165,10 @@ def _sanitize_part_elements(part: stream.Part) -> None:
                 el.lyrics = []
         for te in list(container.getElementsByClass(expressions.TextExpression)):
             container.remove(te)
+        for tm in list(container.getElementsByClass(tempo.TempoIndication)):
+            container.remove(tm)
+        for tb in list(container.getElementsByClass(text.TextBox)):
+            container.remove(tb)
         for hs in list(container.getElementsByClass(harmony.Harmony)):
             container.remove(hs)
 

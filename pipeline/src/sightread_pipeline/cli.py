@@ -17,11 +17,13 @@ from sightread_pipeline.ingest.full_corpus import (
     DEFAULT_PDMX_LEADSHEETS_PACK_PATH,
     DEFAULT_PDMX_PACK_PATH,
     DEFAULT_PDMX_POPULAR_PACK_PATH,
+    DEFAULT_PDMX_SIMPLE_LH_PACK_PATH,
     build_full_corpus,
 )
 from sightread_pipeline.ingest.pdmx_leadsheets import harvest_pdmx_leadsheets_pack
 from sightread_pipeline.ingest.pdmx_popular import harvest_pdmx_popular_grade1_3_pack
 from sightread_pipeline.ingest.pdmx_scores import harvest_pdmx_grade1_3_pack
+from sightread_pipeline.ingest.pdmx_simple_lh import harvest_pdmx_simple_lh_grade1_2_pack
 
 
 def pipeline_info() -> dict[str, object]:
@@ -149,6 +151,25 @@ def main(argv: list[str] | None = None) -> int:
         help="Destination zip path for curated PDMX popular Grade 1-3 pack",
     )
 
+    pdmx_slh_parser = subparsers.add_parser(
+        "harvest-pdmx-simple-lh",
+        help="Harvest curated Public Domain Grade 1-2 Simple Left-Hand Accompaniment two-hand piano pack from PDMX",
+    )
+    pdmx_slh_parser.add_argument("--csv", type=Path, required=True, help="Path to PDMX.csv")
+    pdmx_slh_parser.add_argument("--tar", type=Path, required=True, help="Path to PDMX mxl.tar.gz")
+    pdmx_slh_parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_PDMX_SIMPLE_LH_PACK_PATH,
+        help="Destination zip path for curated PDMX Grade 1-2 simple-LH pack",
+    )
+    pdmx_slh_parser.add_argument(
+        "--max-candidates",
+        type=int,
+        default=1600,
+        help="Maximum candidate .mxl files to inspect from mxl.tar.gz",
+    )
+
     args = parser.parse_args(argv)
     cmd = args.command or "info"
 
@@ -199,6 +220,17 @@ def main(argv: list[str] | None = None) -> int:
             args.csv,
             args.tar,
             args.output,
+        )
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if cmd == "harvest-pdmx-simple-lh":
+        summary = harvest_pdmx_simple_lh_grade1_2_pack(
+            args.csv,
+            args.tar,
+            args.output,
+            existing_packs=[DEFAULT_PDMX_PACK_PATH, DEFAULT_PDMX_POPULAR_PACK_PATH],
+            max_candidates=args.max_candidates,
         )
         print(json.dumps(summary, indent=2))
         return 0

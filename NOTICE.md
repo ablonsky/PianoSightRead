@@ -22,7 +22,8 @@ inside the app.
   stripped of vocal lyrics and user-added cheat-sheet text annotations, repaired for internal
   ties, and sliced into phrase-aware 6–16 measure sight-reading excerpts.
 * **US Public-Domain / App Store Filtering:** Every entry in `pipeline/data/pdmx_grade1_3_pack.zip`,
-  `pipeline/data/pdmx_popular_grade1_3_pack.zip`, and `pipeline/data/pdmx_leadsheets_pack.zip`
+  `pipeline/data/pdmx_popular_grade1_3_pack.zip`, `pipeline/data/pdmx_simple_lh_grade1_2_pack.zip`,
+  and `pipeline/data/pdmx_leadsheets_pack.zip`
   tracks `pdmx_license`, `license_conflict`, and `us_public_domain_safe`. Building with
   `--strict-us-pd` (included in `make corpus-pd`) excludes all entries where
   `license_conflict == true` or whose underlying composition may remain under US copyright
